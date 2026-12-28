@@ -20,10 +20,10 @@ WORKDIR /app
 # Same package layout as the repo, so `python -m brain.gateway.wa_service` works
 # exactly as documented (only gateway/*.py is needed; .dockerignore drops the rest).
 COPY . ./brain/gateway/
-RUN mkdir -p /app/brain && touch /app/brain/__init__.py \
+RUN mkdir -p /app/brain /data && touch /app/brain/__init__.py \
     && python -c "import brain.gateway.wa_service" \
     && useradd --system --uid 10001 --shell /usr/sbin/nologin --home-dir /app appuser \
-    && chown -R appuser /app
+    && chown -R appuser /app /data
 
 USER appuser
 

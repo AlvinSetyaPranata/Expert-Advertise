@@ -1,13 +1,14 @@
-"""
+r"""
 Unified bot notification service (PC -> VPS gateway -> WA/Telegram).
 
 Combines:
 - Real-time open/close position notifications (Pattern/Harmonic magics)
 - Daily trading suggestion (RSI PRZ + volume)
-- Periodic research report summary (Pattern/Harmonic/Volume)
+- Periodic bot status (WhatsApp) + daily trading suggestion (WhatsApp)
+- Periodic research report saved to the VPS log (never sent to WhatsApp)
 
 Run:
-  .\venv\Scripts\python.exe -m brain.notify.bot_service --channel webhook --notify-start --daily-suggestion --report-interval 3600
+  .\venv\Scripts\python.exe -m brain.notify.bot_service --channel webhook --notify-start --daily-suggestion --send-status-now --status-interval 3600 --report-interval 3600
 """
 from __future__ import annotations
 
@@ -38,6 +39,7 @@ from brain.notify.open_orders import (
     bot_open_label, _side, _layer, _utc_naive,
 )
 from brain.notify.rsi_prz_watch import compute_tf, build_message as build_prz_message, TF_MAP
+from brain.notify.report_log import upload_report, report_url
 
 SERVICE_STATE = ROOT / "brain" / "notify" / "bot_service_state.json"
 
@@ -306,9 +308,54 @@ def send_daily_suggestion(args, state: dict) -> bool:
     return True
 
 
-def send_research_report(args, state: dict, force: bool = False) -> bool:
+def format_status_message(info, args, state: dict) -> str:
+    """Periodic bot status for WA (Indonesian); no research report content."""
+    when = datetime.now(timezone.utc).strftime(TS_FORMAT)
+    login = getattr(info, "login", args._login)
+    server = getattr(info, "server", "") or ""
+    currency = getattr(info, "currency", "") or ""
+    balance = getattr(info, "balance", None)
+    equity = getattr(info, "equity", None)
+    positions = []
+    for pos in (mt5.positions_get() or []):
+        if int(pos.magic) not in set(args.magics):
+            continue
+        positions.append(pos)
+    lines = [
+        "Pattern / Harmonic / Volume bot open | STATUS BOT",
+        f"akun     {login}" + (f" ({server})" if server else ""),
+    ]
+    if balance is not None and equity is not None:
+        lines.append(f"saldo    {float(balance):.2f} {currency} | ekuitas {float(equity):.2f}")
+    lines.append(f"posisi terbuka  {len(positions)}")
+    for pos in positions[:8]:
+        magic = int(pos.magic)
+        lines.append(f"- {bot_open_label(magic)} {pos.symbol} {_side(pos.type)} {float(pos.volume):.2f} | tiket {pos.ticket}")
+    if len(positions) > 8:
+        lines.append(f"  ... +{len(positions) - 8} posisi lain")
+    lines.append(f"magic    {','.join(str(m) for m in args.magics)}")
+    lines.append("saran harian  aktif" if args.daily_suggestion else "saran harian  nonaktif")
+    lines.append(f"laporan riset  log VPS ({report_url(args) or 'belum dikonfigurasi'})")
+    lines.append(when)
+    return "\n".join(lines)
+
+
+def send_status_message(info, args, state: dict, force: bool = False) -> bool:
     now = datetime.now(timezone.utc)
-    key = f"report|{now.strftime('%Y%m%d%H')}"
+    key = f"status|{now.strftime('%Y%m%d%H')}"
+    sent = state.setdefault("sent", {})
+    if not force and key in sent:
+        return False
+    deliver(format_status_message(info, args, state), args)
+    sent[key] = int(time.time())
+    print("[bot status sent]")
+    return True
+
+
+def send_research_report(args, state: dict, force: bool = False) -> bool:
+    """Save the research report to the VPS log; NEVER send it to WhatsApp."""
+    now = datetime.now(timezone.utc)
+    key = f"report_upload|{now.strftime('%Y%m%d%H')}"
     sent = state.setdefault("sent", {})
     if not force and key in sent:
         return False
@@ -320,9 +367,10 @@ def send_research_report(args, state: dict, force: bool = False) -> bool:
     ea = load_harmonic_ea_log(HARMONIC_EA_CSV, HARMONIC_EA_CSV_FALLBACK)
     vol = load_volume_ea_log(VOLUME_EA_CSV)
     msg = build_open_order_report(ea, p, vol)
-    deliver(msg, args)
+    info = upload_report(msg, args, meta={"account": getattr(args, "_login", None),
+                                          "node": getattr(args, "account_label", None)})
     sent[key] = int(time.time())
-    print("[research report sent]")
+    print(f"[research report saved to VPS] bytes={info.get('bytes', '?')} path={info.get('path', '?')}")
     return True
 
 
@@ -336,9 +384,13 @@ def main(argv=None) -> int:
     ap.add_argument("--months", type=int, default=6, help="used only when --lookback 0")
     ap.add_argument("--magics", default=",".join(str(m) for m in WATCH_MAGICS))
     ap.add_argument("--interval", type=float, default=5.0, help="position poll seconds")
-    ap.add_argument("--report-interval", type=int, default=3600, help="seconds between research report sends (0=off)")
+    ap.add_argument("--report-interval", type=int, default=3600, help="seconds between research report uploads to VPS log (0=off; never WA)")
+    ap.add_argument("--report-url", default=os.environ.get("WA_REPORT_URL"), help="VPS GET/POST /report URL (derived from WA_WEBHOOK_URL by default)")
+    ap.add_argument("--report-token", default=os.environ.get("WA_REPORT_TOKEN"), help="bearer token for /report (default WA_WEBHOOK_TOKEN)")
+    ap.add_argument("--status-interval", type=int, default=3600, help="seconds between bot status WA messages (0=off)")
+    ap.add_argument("--send-status-now", action="store_true", help="send one bot status message on startup")
     ap.add_argument("--daily-suggestion", action="store_true", help="send trading suggestion once per day")
-    ap.add_argument("--send-report-now", action="store_true", help="send one research report on startup")
+    ap.add_argument("--send-report-now", action="store_true", help="upload one research report on startup")
     ap.add_argument("--notify-start", action="store_true")
     ap.add_argument("--mode", default=None)
     ap.add_argument("--account-label", default=None)
@@ -384,6 +436,7 @@ def main(argv=None) -> int:
 
     last_hb = time.monotonic()
     last_report = 0.0
+    last_status = 0.0
 
     # prime known positions so we don't spam old opens
     for pos in (mt5_mod.positions_get() or []):
@@ -394,7 +447,7 @@ def main(argv=None) -> int:
     save_service_state(state_path, state)
 
     def one_cycle():
-        nonlocal last_report, last_hb, rows
+        nonlocal last_report, last_hb, last_status, rows
         rows = []
         opens, closes = poll_positions(mt5_mod, args, state, rows)
         if opens or closes:
@@ -414,7 +467,7 @@ def main(argv=None) -> int:
                 save_service_state(state_path, state)
                 last_report = now
             except Exception as exc:
-                print(f"[report failed] {exc}")
+                print(f"[report upload failed] {exc}")
 
         if args.report_interval > 0 and (now - last_report) >= args.report_interval:
             try:
@@ -422,7 +475,23 @@ def main(argv=None) -> int:
                 save_service_state(state_path, state)
                 last_report = now
             except Exception as exc:
-                print(f"[report failed] {exc}")
+                print(f"[report upload failed] {exc}")
+
+        if args.send_status_now and last_status == 0.0:
+            try:
+                send_status_message(info, args, state, force=True)
+                save_service_state(state_path, state)
+                last_status = now
+            except Exception as exc:
+                print(f"[status failed] {exc}")
+
+        if args.status_interval > 0 and (now - last_status) >= args.status_interval:
+            try:
+                send_status_message(info, args, state)
+                save_service_state(state_path, state)
+                last_status = now
+            except Exception as exc:
+                print(f"[status failed] {exc}")
 
         if args.heartbeat and hb_url and (now - last_hb) >= max(10.0, args.heartbeat_interval):
             send_heartbeat(args, info, status="ok")

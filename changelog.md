@@ -11,6 +11,7 @@ same edit. Never overwrite earlier entries — append only.
 
 | Date / time | Change | File(s) touched | Result / status |
 |---|---|---|---|
+| 2026-12-28 | **Laporan riset ke log VPS (bukan WA) + status bot & saran harian tetap WA**: tambah `POST /report` (append) dan `GET /report` (text/plain) di gateway dengan token + IP allow-list yang sama; `bot_service` unggah laporan riset ke VPS (`report_log.upload_report`) dan kirim `STATUS BOT` berkala ke WA; `download_research_report.py` untuk tarik log VPS; volume Docker `wa_reports:/data` + `WA_REPORT_LOG=/data/research_reports.log`; perbaiki indentation `brain/config.py` agar CI compileall lolos | `brain/gateway/wa_service.py`, `brain/gateway/Dockerfile`, `brain/gateway/docker/docker-compose.yml`, `brain/gateway/docker/docker-compose.ghcr.yml`, `brain/gateway/README.md`, `brain/notify/bot_service.py`, `brain/notify/report_log.py` (new), `brain/notify/download_research_report.py` (new), `brain/config.py`, `.env.example`, `changelog.md` | **CODE OK (local)** - compileall PASS, `dev.check_workflows` PASS, local gateway HTTP POST/GET `/report` + auth + CLI download PASS, `bot_service` research upload-only PASS (deliver tidak dipanggil), `open_orders --selftest` PASS; VPS redeploy diperlukan agar `/report` aktif; EA/preset/model tidak diubah (`52cb3372828cca11`) |
 | 2026-12-28 | **Watcher startup ringkasan trading + notifikasi WA/Telegram Indonesia + RSI PRZ harian + bot_service gabungan + format pesan EXAMPLE.txt**: startup watcher (`--notify-start`) kirim ringkasan saran market; notifikasi WA/Telegram utama di-Indonesiakan; `rsi_prz_watch` tambah `--daily`; `bot_service.py` gabung open/close real-time + saran harian + laporan riset; format saran WA disesuaikan ke `EXAMPLE.txt` (PRICE BERJALAN, SARAN MARKET <datetime>, OPEN BUY/SELL+PRICE/SL/TP atau breakout, Area PRZ, Indicator & Timeframes, Rangkuman Analisa); jendela belajar RSI PRZ diubah ke default **500 candle close sebelumnya** (`--lookback 500`) | `brain/notify/open_orders.py`, `brain/notify/rsi_prz_watch.py`, `brain/notify/pattern_report.py`, `brain/notify/bot_service.py`, `brain/gateway/wa_service.py`, `changelog.md` | **CODE OK (local)** - py_compile PASS; `open_orders --selftest` PASS (label bot open tetap); `rsi_prz_watch --dry-run` default 500-candle EXAMPLE format PASS; breakout line exact PASS; baseline/model/EA/preset tidak diubah (`52cb3372828cca11` tetap) |
 | 2026-12-25 | **Python bot RSI thresholds changed**: SELL advice at/above 70, BUY advice at/below 30 (was 80/20, strict &gt;/&lt;) | `main.py`, `Indicators.py`, `changelog.md` | **CODE OK** - py_compile PASS; `RSI().signal(30/70)` returns BUY/SELL; MQL5 EA/PatternBot untouched |
 | 2026-12-24 | **Every transaction labelled `Pattern bot open` / `Harmonic bot open` / `Volume bot open`**: shared label map by magic; watcher now watches Pattern + Harmonic magics, all three WhatsApp report messages and the gateway order formatter use the exact labels; VolumeBotResearch.csv added to reports; Harmonic/Volume research EA CSVs append a `bot` column | `brain/notify/bot_labels.py` (new), `brain/notify/open_orders.py`, `brain/notify/pattern_report.py`, `brain/gateway/messages.py`, `MQL5/Experts/HarmonicBotResearch.mq5/.ex5`, `MQL5/Experts/VolumeBotResearch.mq5/.ex5`, `changelog.md` | **CODE OK / PUSHED `c73d161`** - py_compile PASS, watcher `--selftest` shows all 3 labels, report `--dry-run` shows all 3 sections, both EAs compile 0/0; frozen PatternBot / `52cb3372828cca11` untouched; Harmonic/Volume remain research-only (no promotion, no live deployment) |
@@ -3835,6 +3836,41 @@ prints all 3 messages with all 3 bot sections; both EAs compile **0 errors / 0 w
 | Indonesian WA/Telegram notification text | `open_orders.py`, `rsi_prz_watch.py`, `pattern_report.py`, `wa_service.py` | OK (dry-run/selftest pass) |
 | EA/model/preset | (none) | untouched (`52cb3372828cca11`) |
 | Close report + evaluasi SL/TP | `brain/notify/bot_service.py` | OK (WA + CSV `brain/notify/closed_positions.csv`) |
-| Format saran market sesuai EXAMPLE.txt | rain/notify/rsi_prz_watch.py, rain/notify/bot_service.py, rain/notify/open_orders.py | OK (dry-run + mock breakout test; exact breakout line confirmed) |
-| Jendela belajar RSI PRZ default 500 candle close | rain/notify/rsi_prz_watch.py, rain/notify/bot_service.py, rain/notify/open_orders.py | OK (default --lookback 500; dry-run PASS) |
-| Fix bot_service import DEFAULT_PATTERN_LOG (pattern_report constants) | rain/notify/bot_service.py | OK (compile/import PASS) |
+| Format saran market sesuai EXAMPLE.txt | brain/notify/rsi_prz_watch.py, brain/notify/bot_service.py, brain/notify/open_orders.py | OK (dry-run + mock breakout test; exact breakout line confirmed) |
+| Jendela belajar RSI PRZ default 500 candle close | brain/notify/rsi_prz_watch.py, brain/notify/bot_service.py, brain/notify/open_orders.py | OK (default --lookback 500; dry-run PASS) |
+| Fix bot_service import DEFAULT_PATTERN_LOG (pattern_report constants) | brain/notify/bot_service.py | OK (compile/import PASS) |
+
+## 2026-12-28 - Research report ke log VPS (bukan WA); status bot + saran harian tetap WA
+
+**Permintaan user:** mulai sekarang laporan riset **tidak dikirim ke user**, disimpan sebagai log di VPS dan bisa ditarik dengan script `download research_report` untuk analisa. User tetap menerima notifikasi **status bot** dan **saran trading harian**.
+
+**What changed (Python/gateway only):**
+- `brain/gateway/wa_service.py` (v1.2): tambah `POST /report` (append teks ke `WA_REPORT_LOG`, default `data/research_reports.log`, max 256 KiB) dan `GET /report` (kembalikan log sebagai `text/plain; charset=utf-8`). Keduanya pakai auth bearer + IP allow-list yang sama dengan `/notify` dan **tidak memanggil provider WhatsApp**.
+- `brain/notify/report_log.py` (new): `report_url()` (turunan `/notify` -> `/report` atau `WA_REPORT_URL`), `report_token()`, `upload_report()`, `download_report()` (tulis byte mentah agar tidak berubah CRLF).
+- `brain/notify/download_research_report.py` (new): CLI `--url`, `--token`, `--out` (default `research_report.log`), `--stdout`, `--tail N`.
+- `brain/notify/bot_service.py`: `send_research_report()` kini **hanya** `upload_report()` ke VPS (tidak pernah `deliver()`); tambah `format_status_message()` / `send_status_message()` (Bahasa Indonesia, saldo/ekuitas/posisi terbuka/magic/status saran harian) + `--status-interval`, `--send-status-now`, `--report-url`, `--report-token`. `--daily-suggestion` tetap WA (format `EXAMPLE.txt`).
+- `brain/gateway/Dockerfile`, `docker/docker-compose.yml`, `docker/docker-compose.ghcr.yml`: `/data` dimiliki `appuser`, volume `wa_reports:/data`, `WA_REPORT_LOG=/data/research_reports.log` agar log selamat saat container di-recreate.
+- `.env.example` / `brain/gateway/README.md`: dokumentasi `/report`, `WA_REPORT_*`, dan perintah download.
+- `brain/config.py`: perbaiki indentation `try:` baris 20 (bug pre-existing dari `35f8ceb` yang menggagalkan `compileall` CI); tidak ada perubahan logika.
+
+**Verification:**
+- `py_compile` / `compileall -q -f brain comparison research main.py Indicators.py Logger.py` PASS (0 error, 0 warning).
+- `python -m dev.check_workflows` PASS; kedua compose file parse dengan `wa_reports` + `WA_REPORT_LOG`.
+- Local HTTP test gateway: `POST /report` 200 (2 entri), `GET /report` 200 text/plain, 401 pada token salah, `/notify` 200 tetap jalan, URL derivation PASS.
+- `download_research_report.py` CLI `--out` PASS (byte identik dengan log VPS).
+- `bot_service` unit mock: `send_research_report` memanggil upload saja, `deliver` tidak dipanggil; `format_status_message` berisi `STATUS BOT` + `Pattern / Harmonic / Volume bot open`.
+- `open_orders --selftest` PASS.
+
+**Scope / safety:** tidak ada perubahan EA, preset, model atau training. Frozen baseline `52cb3372828cca11` tetap. Belum ada deployment live; VPS gateway harus di-redeploy agar endpoint `/report` aktif (health `/health` -> `version 1.2`).
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Endpoint `/report` (POST append, GET text/plain, token+IP) | `brain/gateway/wa_service.py` | OK (local HTTP test PASS, v1.2) |
+| Helper upload/download laporan riset | `brain/notify/report_log.py` (new) | OK (auth + URL derivation PASS) |
+| CLI unduh laporan riset | `brain/notify/download_research_report.py` (new) | OK (`--out` byte-identik PASS) |
+| Laporan riset ke VPS, status bot berkala ke WA | `brain/notify/bot_service.py` | OK (mock: `deliver` tidak dipanggil untuk riset) |
+| Persistensi log VPS + dokumentasi | `brain/gateway/Dockerfile`, `docker/docker-compose*.yml`, `brain/gateway/README.md`, `.env.example` | OK (compose parse + check_workflows PASS) |
+| Fix indentation `brain/config.py` | `brain/config.py` | OK (compileall CI PASS) |
+| EA / preset / model | (none) | untouched (`52cb3372828cca11`) |

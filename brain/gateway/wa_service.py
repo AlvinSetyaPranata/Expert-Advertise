@@ -16,6 +16,13 @@ or, letting the server format it::
 
 Reply: ``{"ok": true, "sent": true, "provider": "callmebot"}``
 
+Research reports go to a VPS log instead of WhatsApp::
+
+    POST /report   {"text": "..."}   -> append to WA_REPORT_LOG
+    GET  /report                     -> download the log as text/plain
+
+Both require the same bearer token; ``/report`` never calls a WA provider.
+
 Design notes
 ------------
 * **Stdlib only** - ``http.server`` + ``urllib``. The VPS (CPU, ~2 GB) needs no
@@ -58,14 +65,16 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .channels import CHANNELS, SendError, env
 from .messages import format_order
 
 MAX_BODY = 8 * 1024
+MAX_REPORT_BODY = 256 * 1024
 IDEMPOTENCY_TTL = 24 * 3600
-VERSION = "1.1"
+VERSION = "1.2"
 
 
 class GatewayState:
@@ -74,7 +83,8 @@ class GatewayState:
     def __init__(self, provider: str, token: str, allow_ips: tuple[str, ...],
                  max_per_min: int, heartbeat_timeout: int = 120,
                  heartbeat_recover_notify: bool = True,
-                 heartbeat_notify_init: bool = False):
+                 heartbeat_notify_init: bool = False,
+                 report_log: Path | None = None):
         self.provider = provider
         self.token = token
         self.allow_ips = allow_ips
@@ -86,6 +96,7 @@ class GatewayState:
         self.heartbeat_timeout = max(0, int(heartbeat_timeout))
         self.heartbeat_recover_notify = heartbeat_recover_notify
         self.heartbeat_notify_init = heartbeat_notify_init
+        self.report_log = report_log or Path(env("WA_REPORT_LOG", "data/research_reports.log"))
         self._lock = threading.Lock()
         # node_id -> {last_seen, dead_alerted, payload}
         self.nodes: dict[str, dict] = {}
@@ -115,6 +126,36 @@ class GatewayState:
                 return True
             self.seen[key] = now
             return False
+
+    # -- research report log --------------------------------------------- #
+    def append_report(self, text: str, meta: dict | None = None) -> dict:
+        meta = meta or {}
+        self.report_log.parent.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        header = {
+            "ts": stamp,
+            "node": meta.get("node") or meta.get("account") or "default",
+            "kind": meta.get("kind") or "research_report",
+        }
+        entry = (
+            f"\n===== REPORT {header['ts']} node={header['node']} kind={header['kind']} =====\n"
+            f"{text.rstrip()}\n"
+        )
+        with self._lock:
+            with self.report_log.open("a", encoding="utf-8") as f:
+                f.write(entry)
+            size = self.report_log.stat().st_size
+        return {"path": str(self.report_log), "bytes": size, "ts": stamp}
+
+    def read_report(self, tail_bytes: int = 200000) -> str:
+        if not self.report_log.exists():
+            return ""
+        size = self.report_log.stat().st_size
+        with self.report_log.open("rb") as f:
+            if tail_bytes > 0 and size > tail_bytes:
+                f.seek(-tail_bytes, 2)
+            data = f.read()
+        return data.decode("utf-8", errors="replace")
 
     # -- heartbeat watchdog ------------------------------------------------ #
     def heartbeat(self, node: str, payload: dict) -> dict:
@@ -237,9 +278,13 @@ class Handler(BaseHTTPRequestHandler):
     # -- helpers ---------------------------------------------------------- #
     def _json(self, code: int, payload: dict) -> None:
         body = json.dumps(payload).encode("utf-8")
+        self._send(code, "application/json; charset=utf-8", body)
+
+    def _send(self, code: int, content_type: str, body: bytes) -> None:
         self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -265,12 +310,12 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def _read_json(self) -> dict | None:
+    def _read_json(self, max_body: int = MAX_BODY) -> dict | None:
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
-        if length <= 0 or length > MAX_BODY:
+        if length <= 0 or length > max_body:
             self._json(400, {"ok": False, "error": "bad content-length"})
             return None
         try:
@@ -286,6 +331,13 @@ class Handler(BaseHTTPRequestHandler):
     # -- routes ----------------------------------------------------------- #
     def do_GET(self) -> None:                              # noqa: N802
         route = self.path.split("?")[0]
+        if route == "/report":
+            if not self._client_ok() or not self._token_ok():
+                return
+            text = self.state.read_report()
+            self._send(200, "text/plain; charset=utf-8", text.encode("utf-8"))
+            _log(f"GET /report 200 bytes={len(text.encode('utf-8'))}")
+            return
         if route not in ("/health", "/status"):
             self._json(404, {"ok": False, "error": "not found"})
             return
@@ -310,14 +362,25 @@ class Handler(BaseHTTPRequestHandler):
                                       "(PLAN-2026-11-20-04); use /notify"})
             _log("POST /decision 501")
             return
-        if route not in ("/notify", "/heartbeat"):
+        if route not in ("/notify", "/heartbeat", "/report"):
             self._json(404, {"ok": False, "error": "not found"})
             return
         if not self._client_ok() or not self._token_ok():
             return
-        payload = self._read_json()
+        payload = self._read_json(MAX_REPORT_BODY if route == "/report" else MAX_BODY)
         if payload is None:
             _log(f"POST {route} 400 bad body")
+            return
+
+        if route == "/report":
+            text = str(payload.get("text") or "").strip()
+            if not text:
+                self._json(400, {"ok": False, "error": "need 'text'"})
+                _log("POST /report 400 empty text")
+                return
+            info = self.state.append_report(text, payload)
+            self._json(200, {"ok": True, "saved": True, **info})
+            _log(f"POST /report 200 bytes={info['bytes']} node={payload.get('node') or payload.get('account') or 'default'}")
             return
 
         if route == "/heartbeat":

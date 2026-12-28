@@ -17,7 +17,7 @@ PROMPTS_DIR = BRAIN_DIR / "prompts"
 
 # On this machine Common\Files is three levels above the project root:
 # ...\Terminal\Common\Files  vs  ...\Terminal\<profile>\MQL5\Scripts\Python
-    try:
+try:
     _TERMINAL_COMMON_FILES = PROJECT_ROOT.parents[3] / "Common" / "Files"
 except IndexError:
     # Shallow layout (VPS/Colab): /opt/patternbot or /content/research

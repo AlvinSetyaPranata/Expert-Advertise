@@ -60,8 +60,11 @@ services:
       WA_HOST: 0.0.0.0
       WA_PORT: "8080"
       WA_JS_URL: http://wa-js:3001/send
+      WA_REPORT_LOG: /data/research_reports.log
     ports:
       - "0.0.0.0:8081:8080"
+    volumes:
+      - wa_reports:/data        # research report log (never sent to WhatsApp)
     depends_on:
       - wa-js
     security_opt:
@@ -73,6 +76,7 @@ services:
 
 volumes:
   wa_js_session:
+  wa_reports:
 
 networks:
   wa:

@@ -81,6 +81,32 @@ No new inputs, no trading-logic change, presets stay valid - but it **is** a
 recompile, so the demo-forward instance must be detached and re-attached, and its
 CSV restarts. Without it, `reason` only works when the EA is stopped.
 
+### Research report log (NOT sent to WhatsApp)
+
+Only bot status, open/close position alerts and the daily trading suggestion go to
+WhatsApp. The research report (Pattern / Harmonic / Volume summary) is uploaded to
+a log file on the VPS instead:
+
+```
+[Windows PC]  POST /report -> [VPS gateway] -> /data/research_reports.log (Docker volume wa_reports)
+[Windows PC]  GET  /report <- [VPS gateway]  -> brain/notify/download_research_report.py
+```
+
+Both routes require the same `Authorization: Bearer <WA_GATEWAY_TOKEN>` and IP
+allow-list as `/notify`; neither calls a WhatsApp provider.
+
+The URL is derived from `WA_WEBHOOK_URL` by replacing `/notify` with `/report`
+(override with `WA_REPORT_URL` / `--report-url`). Token defaults to
+`WA_WEBHOOK_TOKEN` (override with `WA_REPORT_TOKEN` / `--report-token`). On the
+VPS set `WA_REPORT_LOG=/data/research_reports.log` (default `data/research_reports.log`).
+
+Download for analysis:
+
+```powershell
+.\venv\Scripts\python.exe -m brain.notify.download_research_report --out research_report.log
+.\venv\Scripts\python.exe -m brain.notify.download_research_report --stdout --tail 80
+```
+
 ---
 
 ## 2. Local smoke test (no account, no VPS)

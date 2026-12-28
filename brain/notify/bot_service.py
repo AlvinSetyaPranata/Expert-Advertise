@@ -32,7 +32,7 @@ except Exception:
     pass
 
 from brain.notify.open_orders import (
-    WATCHED_MAGICS, DEFAULT_LOG, TS_FORMAT,
+    WATCH_MAGICS, DEFAULT_LOG, TS_FORMAT,
     open_terminal, deliver, SendError,
     format_message, format_startup_message, send_heartbeat, _heartbeat_url,
     bot_open_label, _side, _layer, _utc_naive,
@@ -349,7 +349,7 @@ def main(argv=None) -> int:
     ap.add_argument("--webhook-token", default=os.environ.get("WA_WEBHOOK_TOKEN"))
     ap.add_argument("--symbol", default=os.environ.get("MT5_SYMBOL", "XAUUSD"))
     ap.add_argument("--months", type=int, default=6)
-    ap.add_argument("--magics", default=",".join(str(m) for m in WATCHED_MAGICS))
+    ap.add_argument("--magics", default=",".join(str(m) for m in WATCH_MAGICS))
     ap.add_argument("--interval", type=float, default=5.0, help="position poll seconds")
     ap.add_argument("--report-interval", type=int, default=3600, help="seconds between research report sends (0=off)")
     ap.add_argument("--daily-suggestion", action="store_true", help="send trading suggestion once per day")

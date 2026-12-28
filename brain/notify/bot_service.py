@@ -332,10 +332,15 @@ def send_research_report(args, state: dict, force: bool = False) -> bool:
     sent = state.setdefault("sent", {})
     if not force and key in sent:
         return False
-    from brain.notify.pattern_report import build_open_message
-    pattern_log = args.pattern_log or None
-    ea_log = args.ea_log or None
-    msg = build_open_message(pattern_log, ea_log)
+    from brain.notify.pattern_report import (
+        build_open_order_report, load_patternbot, load_harmonic_ea_log, load_volume_ea_log,
+        DEFAULT_PATTERN_LOG, DEFAULT_EA_LOG, DEFAULT_EA_LOG_FALLBACK, DEFAULT_VOLUME_LOG
+    )
+    files_dir = DEFAULT_PATTERN_LOG.parent
+    p = load_patternbot(files_dir)
+    ea = load_harmonic_ea_log(DEFAULT_EA_LOG, DEFAULT_EA_LOG_FALLBACK)
+    vol = load_volume_ea_log(DEFAULT_VOLUME_LOG)
+    msg = build_open_order_report(ea, p, vol)
     deliver(msg, args)
     sent[key] = int(time.time())
     print("[research report sent]")

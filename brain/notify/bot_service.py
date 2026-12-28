@@ -376,7 +376,7 @@ def main(argv=None) -> int:
         print(f"symbol={args.symbol} months={args.months} magics={args.magics} report_interval={args.report_interval}s daily={args.daily_suggestion}")
         return 0
 
-    mt5_mod, info = open_terminal(argparse.Namespace(account=None))
+    mt5_mod, info = open_terminal(None)
     args._login = int(info.login)
     if args.account_label is None:
         args.account_label = str(info.login)

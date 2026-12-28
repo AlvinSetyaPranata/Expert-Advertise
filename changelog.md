@@ -3837,3 +3837,4 @@ prints all 3 messages with all 3 bot sections; both EAs compile **0 errors / 0 w
 | Close report + evaluasi SL/TP | `brain/notify/bot_service.py` | OK (WA + CSV `brain/notify/closed_positions.csv`) |
 | Format saran market sesuai EXAMPLE.txt | rain/notify/rsi_prz_watch.py, rain/notify/bot_service.py, rain/notify/open_orders.py | OK (dry-run + mock breakout test; exact breakout line confirmed) |
 | Jendela belajar RSI PRZ default 500 candle close | rain/notify/rsi_prz_watch.py, rain/notify/bot_service.py, rain/notify/open_orders.py | OK (default --lookback 500; dry-run PASS) |
+| Fix bot_service import DEFAULT_PATTERN_LOG (pattern_report constants) | rain/notify/bot_service.py | OK (compile/import PASS) |

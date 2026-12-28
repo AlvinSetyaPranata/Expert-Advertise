@@ -314,12 +314,11 @@ def send_research_report(args, state: dict, force: bool = False) -> bool:
         return False
     from brain.notify.pattern_report import (
         build_open_order_report, load_patternbot, load_harmonic_ea_log, load_volume_ea_log,
-        DEFAULT_PATTERN_LOG, DEFAULT_EA_LOG, DEFAULT_EA_LOG_FALLBACK, DEFAULT_VOLUME_LOG
+        FILES, HARMONIC_EA_CSV, HARMONIC_EA_CSV_FALLBACK, VOLUME_EA_CSV
     )
-    files_dir = DEFAULT_PATTERN_LOG.parent
-    p = load_patternbot(files_dir)
-    ea = load_harmonic_ea_log(DEFAULT_EA_LOG, DEFAULT_EA_LOG_FALLBACK)
-    vol = load_volume_ea_log(DEFAULT_VOLUME_LOG)
+    p = load_patternbot(FILES)
+    ea = load_harmonic_ea_log(HARMONIC_EA_CSV, HARMONIC_EA_CSV_FALLBACK)
+    vol = load_volume_ea_log(VOLUME_EA_CSV)
     msg = build_open_order_report(ea, p, vol)
     deliver(msg, args)
     sent[key] = int(time.time())

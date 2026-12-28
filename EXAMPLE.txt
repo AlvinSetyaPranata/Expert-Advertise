@@ -1,12 +1,39 @@
 Pattern Bot
 XAUUSD
+PRICE BERJALAN: <current_price>
 
-OPEN (BUY/SELL)
+<remove hanya analisis>
 
-LOT: <lot>
+SARAN MARKET <DATETIME not TIMEFRAME>:
+
+OPEN <BUY/SELL>:
 PRICE: <price>
 SL: <sl_price>
 TP: <tp_price>
 
 
-<DATE_ORDER>
+DENGAN ANALISIS SEPERTI BERIKUT:
+
+- Arah Trend: <BULISH/BEARISH>
+
+- Area PRZ:
+1. Support 1 => <price_range>
+2. Support <2 - 3> => <price_range>
+3. Resistance 1 => <price_range>
+4. Resistance <2 -3> => <price_range>
+5. Pivot => <price_range>
+
+
+- Indicator & Timeframes:
+
+[M1] = RSI=<RSI_value>; Volume=<Volume_value>
+[M5] = RSI=<RSI_value>; Volume=<Volume_value>
+[M15] = RSI=<RSI_value>; Volume=<Volume_value>
+[H1] = RSI=<RSI_value>; Volume=<Volume_value>
+
+
+- Rangkuman Analisa 
+
+EXAMPLE:
+Candle mulai menunjukkan adanya indikasi bulish dari trendline sebelumnya yang menunjukkan bearish, harga menyentuh Resistance 1
+yang didukung dengan kejenuhan pasar untuk menjual/SELL. RSI pada timeframe m1 dan m5 sudah menyentuh diangka 30

@@ -37,7 +37,7 @@ from brain.notify.open_orders import (
     format_message, format_startup_message, send_heartbeat, _heartbeat_url,
     bot_open_label, _side, _layer, _utc_naive,
 )
-from brain.notify.rsi_prz_watch import compute_tf, market_suggestion, TF_MAP
+from brain.notify.rsi_prz_watch import compute_tf, build_message as build_prz_message, TF_MAP
 
 SERVICE_STATE = ROOT / "brain" / "notify" / "bot_service_state.json"
 
@@ -64,7 +64,7 @@ def bars_for_months(tf_name: str, months: int) -> int:
 def build_suggestion_message(symbol: str, months: int = 6) -> str:
     tick = mt5.symbol_info_tick(symbol)
     if tick is None:
-        return f"ANALISIS RSI PRZ\nSimbol: {symbol}\nTidak ada tick/data."
+        return f"Pattern Bot\n{symbol}\nPRICE BERJALAN: -\n\nData tick tidak tersedia."
     price = float(tick.bid)
     results = []
     for name in ("M15", "M30", "H1", "H4"):
@@ -72,28 +72,7 @@ def build_suggestion_message(symbol: str, months: int = 6) -> str:
         if tf is None:
             continue
         results.append(compute_tf(symbol, name, tf, bars_for_months(name, months), 14, 30.0, 70.0))
-    lines = ["ANALISIS RSI PRZ HARIAN", f"Simbol: {symbol}", f"Jendela belajar: {months} bulan terakhir", "Hanya analisis (bukan order)", ""]
-    lines.extend(market_suggestion(results, price))
-    lines.append("")
-    for r in results:
-        rvol = r.get("rvol")
-        vol_s = f" RVOL={rvol:.2f}x" if isinstance(rvol, (int, float)) else ""
-        lines.append(f"[{r['tf']}] close={r.get('last_close',0):.2f} RSI={('n/a' if r.get('last_rsi') is None else f"{float(r.get('last_rsi')):.1f}")}{vol_s}")
-        if r.get("error"):
-            lines.append(f"  err: {r['error']}")
-            continue
-        os_s = r.get("oversold"); ob_s = r.get("overbought")
-        if os_s:
-            lines.append(f"  OS<=30: n={os_s.count} PRZ {os_s.avg_low:.2f}-{os_s.avg_high:.2f}")
-        else:
-            lines.append("  OS<=30: -")
-        if ob_s:
-            lines.append(f"  OB>=70: n={ob_s.count} PRZ {ob_s.avg_low:.2f}-{ob_s.avg_high:.2f}")
-        else:
-            lines.append("  OB>=70: -")
-    lines.append("")
-    lines.append("Rute: PC->VPS->WA")
-    return "\n".join(lines).strip()
+    return build_prz_message(symbol, results, [], price=price)
 
 
 CLOSE_LOG = ROOT / "brain" / "notify" / "closed_positions.csv"

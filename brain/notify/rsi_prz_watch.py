@@ -239,71 +239,170 @@ def _pick_main(results: list[dict]) -> dict | None:
     return None
 
 
-def market_suggestion(results: list[dict], price: float) -> list[str]:
+def _zone_text(s):
+    if not s:
+        return "-"
+    return f"{s.avg_low:.2f} - {s.avg_high:.2f}"
+
+
+def market_suggestion(results: list[dict], price: float) -> dict:
     # Analysis-only suggestion: continue vs breakout supported by volume.
     r = _pick_main(results)
     if r is None:
-        return ["Saran: data tidak cukup (analisis saja)."]
+        return {"direction": "UNKNOWN", "breakout": False, "open_price": price, "sl": 0, "tp": 0, "text": "Data tidak cukup.", "r": None}
 
-    tf = r.get("tf", "?")
     close = float(r.get("last_close") or price)
     rvol = float(r.get("rvol") or 1.0)
     trend = str(r.get("trend") or "range")
     sma20 = float(r.get("sma20") or close)
     prev_high = float(r.get("prev_high_20") or close)
     prev_low = float(r.get("prev_low_20") or close)
-    rsi = r.get("last_rsi")
     os_s = r.get("oversold")
     ob_s = r.get("overbought")
 
     high_vol = rvol >= 1.5
-    low_vol = rvol <= 0.7
     breakout_up = close > prev_high and high_vol
     breakout_down = close < prev_low and high_vol
-    # PRZ boundary breakout with volume support
     if ob_s and close > ob_s.avg_high and high_vol:
         breakout_up = True
     if os_s and close < os_s.avg_low and high_vol:
         breakout_down = True
 
-    lines = [f"SARAN MARKET ({tf}, analisis saja):"]
-    lines.append(f"Volume RVOL20: {rvol:.2f}x" + (" (tinggi)" if high_vol else " (rendah)" if low_vol else " (normal)"))
-    lines.append(f"Trend: {trend} | RSI={_fmt(rsi)}")
-    lines.append(f"Close: {close:.2f}")
+    atr_like = abs(prev_high - prev_low) / 2 if prev_high > prev_low else max(close * 0.001, 1.0)
 
     if breakout_up or breakout_down:
-        arah = "BUY breakout" if breakout_up else "SELL breakout"
-        lines.append(f"Arah: {arah}")
-        lines.append("Didukung: volume tinggi")
-        lines.append("Harga terindikasi akan breakout, tidak ada saran open order")
-        return lines
+        direction = "BUY" if breakout_up else "SELL"
+        return {"direction": direction, "breakout": True, "open_price": close, "sl": 0, "tp": 0,
+                "text": "Harga terindikasi akan breakout, tidak ada saran open order", "r": r, "rvol": rvol, "trend": trend}
 
-    # Continue: suggest open price based on direction/PRZ
     if trend == "bullish":
-        if os_s:
-            open_price = min(close, os_s.avg_high)
-            zone = f"{os_s.avg_low:.2f}-{os_s.avg_high:.2f}"
-        else:
-            open_price = min(close, sma20)
-            zone = f"SMA20 {sma20:.2f}"
-        lines.append("Arah: BUY lanjut")
-        lines.append("Volume: tidak dukung breakout")
-        lines.append(f"Saran open: BUY {open_price:.2f}")
-        lines.append(f"Area PRZ/support: {zone}")
+        direction = "BUY"
+        open_price = min(close, os_s.avg_high) if os_s else min(close, sma20)
+        sl = (os_s.avg_low - atr_like * 0.2) if os_s else (open_price - atr_like)
+        tp = (ob_s.avg_low) if ob_s else (open_price + atr_like * 2)
+        if tp <= open_price:
+            tp = open_price + atr_like * 2
     else:
-        if ob_s:
-            open_price = max(close, ob_s.avg_low)
-            zone = f"{ob_s.avg_low:.2f}-{ob_s.avg_high:.2f}"
-        else:
-            open_price = max(close, sma20)
-            zone = f"SMA20 {sma20:.2f}"
-        lines.append("Arah: SELL lanjut")
-        lines.append("Volume: tidak dukung breakout")
-        lines.append(f"Saran open: SELL {open_price:.2f}")
-        lines.append(f"Area PRZ/resist: {zone}")
+        direction = "SELL"
+        open_price = max(close, ob_s.avg_low) if ob_s else max(close, sma20)
+        sl = (ob_s.avg_high + atr_like * 0.2) if ob_s else (open_price + atr_like)
+        tp = (os_s.avg_high) if os_s else (open_price - atr_like * 2)
+        if tp >= open_price:
+            tp = open_price - atr_like * 2
 
-    lines.append("Catatan: analisis saja, bukan order.")
-    return lines
+    return {"direction": direction, "breakout": False, "open_price": open_price, "sl": sl, "tp": tp,
+            "text": "Lanjut tren, volume tidak mendukung breakout.", "r": r, "rvol": rvol, "trend": trend}
+
+
+def _pick_zone(results, side: str, idx: int):
+    found = []
+    for tf in ("M15", "M30", "H1", "H4"):
+        for r in results:
+            if r.get("tf") == tf and r.get(side):
+                found.append((tf, r[side]))
+    if idx < len(found):
+        return found[idx]
+    return None
+
+
+def build_message(symbol: str, results: list[dict], alerts: list[str], price: float = 0.0) -> str:
+    now = _fmt_time(int(time.time()))
+    sug = market_suggestion(results, price)
+    rmain = sug.get("r") or _pick_main(results) or {}
+    trend = str((sug.get("trend") or rmain.get("trend") or "range")).upper()
+
+    lines = [
+        "Pattern Bot",
+        f"{symbol}",
+        f"PRICE BERJALAN: {price:.2f}",
+        "",
+        f"SARAN MARKET {now} UTC:",
+        "",
+    ]
+
+    if sug.get("breakout"):
+        lines.append("Harga terindikasi akan breakout, tidak ada saran open order")
+    else:
+        lines.append(f"OPEN {sug['direction']}:")
+        lines.append(f"PRICE: {sug['open_price']:.2f}")
+        lines.append(f"SL: {sug['sl']:.2f}")
+        lines.append(f"TP: {sug['tp']:.2f}")
+
+    lines += [
+        "",
+        "",
+        "DENGAN ANALISIS SEPERTI BERIKUT:",
+        "",
+        f"- Arah Trend: {trend}",
+        "",
+        "- Area PRZ:",
+    ]
+
+    os1 = _pick_zone(results, "oversold", 0)
+    os2 = _pick_zone(results, "oversold", 1)
+    os3 = _pick_zone(results, "oversold", 2)
+    ob1 = _pick_zone(results, "overbought", 0)
+    ob2 = _pick_zone(results, "overbought", 1)
+    ob3 = _pick_zone(results, "overbought", 2)
+
+    def zlabel(z):
+        if not z: return "-"
+        tf, s = z
+        return f"{s.avg_low:.2f} - {s.avg_high:.2f} ({tf})"
+
+    pivot = "-"
+    if isinstance(rmain, dict):
+        os_s = rmain.get("oversold"); ob_s = rmain.get("overbought")
+        if os_s and ob_s:
+            pivot = f"{((os_s.avg_high + ob_s.avg_low)/2):.2f}"
+        elif os_s:
+            pivot = f"{os_s.avg_high:.2f}"
+        elif ob_s:
+            pivot = f"{ob_s.avg_low:.2f}"
+
+    lines.append(f"1. Support 1 => {zlabel(os1)}")
+    lines.append(f"2. Support 2 => {zlabel(os2)}")
+    lines.append(f"3. Resistance 1 => {zlabel(ob1)}")
+    lines.append(f"4. Resistance 2 => {zlabel(ob2)}")
+    lines.append(f"5. Pivot => {pivot}")
+
+    lines += ["", "- Indicator & Timeframes:", ""]
+    for name in ("M15", "M30", "H1", "H4"):
+        r = None
+        for x in results:
+            if x.get("tf") == name:
+                r = x; break
+        if not r or r.get("error"):
+            lines.append(f"[{name}] = RSI=-; Volume=-")
+            continue
+        rsi = r.get("last_rsi")
+        rvol = r.get("rvol")
+        rsi_txt = "n/a" if rsi is None else f"{float(rsi):.1f}"
+        vol_txt = "n/a" if rvol is None else f"{float(rvol):.2f}x"
+        lines.append(f"[{name}] = RSI={rsi_txt}; Volume={vol_txt}")
+
+    lines += ["", "- Rangkuman Analisa", ""]
+    rvol = float(rmain.get("rvol") or 1.0) if isinstance(rmain, dict) else 1.0
+    rsi_main = rmain.get("last_rsi") if isinstance(rmain, dict) else None
+    rsi_txt = "n/a" if rsi_main is None else f"{float(rsi_main):.1f}"
+    vol_txt = "tinggi" if rvol >= 1.5 else "rendah" if rvol <= 0.7 else "normal"
+    if sug.get("breakout"):
+        lines.append(f"Harga mendekati area breakout dengan volume {vol_txt} (RVOL {rvol:.2f}x). {sug.get('text')}")
+    else:
+        arah = sug.get('direction')
+        if arah == "BUY":
+            lines.append(f"Tren {trend.lower()} berlanjut, volume {vol_txt} (RVOL {rvol:.2f}x) sehingga belum mendukung breakout. RSI {rmain.get('tf','H1')} {rsi_txt}; area support PRZ menjadi acuan buy dengan konfirmasi candle.")
+        else:
+            lines.append(f"Tren {trend.lower()} berlanjut, volume {vol_txt} (RVOL {rvol:.2f}x) sehingga belum mendukung breakout. RSI {rmain.get('tf','H1')} {rsi_txt}; area resistance PRZ menjadi acuan sell dengan konfirmasi candle.")
+
+    if alerts:
+        lines += ["", "SIAGA (harga sentuh PRZ):"]
+        for a in alerts[:6]:
+            lines.append(f"- {a}")
+
+    lines.append("")
+    lines.append("Rute: PC->VPS->WA")
+    return "\n".join(lines).strip()
 
 
 def load_state() -> dict:

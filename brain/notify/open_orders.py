@@ -319,9 +319,9 @@ def format_message(pos, reason: str = "", account: int | None = None,
 
 
 def _startup_trading_summary(symbol: str = "XAUUSD") -> list[str]:
-    # Best-effort RSI/volume trading suggestion for startup message.
+    # Best-effort RSI/volume trading suggestion for startup message (EXAMPLE format).
     try:
-        from brain.notify.rsi_prz_watch import compute_tf, market_suggestion, TF_MAP
+        from brain.notify.rsi_prz_watch import compute_tf, build_message as build_prz_message, TF_MAP
     except Exception:
         return ["Saran trading: (tidak tersedia)"]
     try:
@@ -338,13 +338,7 @@ def _startup_trading_summary(symbol: str = "XAUUSD") -> list[str]:
             per_day = {"M15": 96, "M30": 48, "H1": 24, "H4": 6}.get(name, 24)
             lookback = 6 * 22 * per_day
             results.append(compute_tf(symbol, name, tf, lookback, 14, 30.0, 70.0))
-        lines = market_suggestion(results, price)
-        out = ["", "RINGKASAN TRADING (analisis saja):"]
-        for ln in lines:
-            if ln.startswith("Catatan:"):
-                continue
-            out.append(ln)
-        return out
+        return ["", build_prz_message(symbol, results, [], price=price)]
     except Exception as exc:
         return ["", f"Saran trading: error ({exc})"]
 

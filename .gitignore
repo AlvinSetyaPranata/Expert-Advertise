@@ -78,3 +78,6 @@ desktop.ini
 
 brain/notify/watcher.env.ps1
 brain/notify/watcher.env.cmd
+# bot_service generated logs
+brain/notify/closed_positions.csv
+brain/notify/bot_service_state.json

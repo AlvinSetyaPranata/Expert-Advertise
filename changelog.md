@@ -3833,3 +3833,4 @@ prints all 3 messages with all 3 bot sections; both EAs compile **0 errors / 0 w
 | Daily RSI PRZ suggestion on loop | `brain/notify/rsi_prz_watch.py` | OK (`--daily`, py_compile pass) |
 | Indonesian WA/Telegram notification text | `open_orders.py`, `rsi_prz_watch.py`, `pattern_report.py`, `wa_service.py` | OK (dry-run/selftest pass) |
 | EA/model/preset | (none) | untouched (`52cb3372828cca11`) |
+| Close report + evaluasi SL/TP | `brain/notify/bot_service.py` | OK (WA + CSV `brain/notify/closed_positions.csv`) |

@@ -96,17 +96,90 @@ def build_suggestion_message(symbol: str, months: int = 6) -> str:
     return "\n".join(lines).strip()
 
 
+CLOSE_LOG = ROOT / "brain" / "notify" / "closed_positions.csv"
+
+def _deal_reason_text(reason: int) -> str:
+    mapping = {
+        getattr(mt5, "DEAL_REASON_SL", 4): "SL",
+        getattr(mt5, "DEAL_REASON_TP", 5): "TP",
+        getattr(mt5, "DEAL_REASON_SO", 2): "SO",
+        getattr(mt5, "DEAL_REASON_CLIENT", 0): "MANUAL",
+        getattr(mt5, "DEAL_REASON_EXPERT", 1): "EA",
+        getattr(mt5, "DEAL_REASON_MOBILE", 3): "MOBILE",
+        getattr(mt5, "DEAL_REASON_WEB", 6): "WEB",
+    }
+    return mapping.get(int(reason), f"REASON_{int(reason)}")
+
+
+def evaluate_close(pos_snapshot: dict, close_price: float | None, profit: float | None, deal_reason: int | None) -> dict:
+    open_price = float(pos_snapshot.get("price_open", 0) or 0)
+    sl = float(pos_snapshot.get("sl", 0) or 0)
+    tp = float(pos_snapshot.get("tp", 0) or 0)
+    side = str(pos_snapshot.get("side", ""))
+    risk = abs(open_price - sl) if sl > 0 else 0.0
+    reward = abs(tp - open_price) if tp > 0 else 0.0
+    rr_plan = (reward / risk) if risk > 0 else None
+    rr_actual = None
+    if close_price is not None and risk > 0:
+        if side == "BUY":
+            rr_actual = (close_price - open_price) / risk
+        elif side == "SELL":
+            rr_actual = (open_price - close_price) / risk
+
+    reason_text = _deal_reason_text(deal_reason) if deal_reason is not None else "UNKNOWN"
+    # infer SL/TP by proximity if reason unknown
+    if reason_text.startswith("REASON_") and close_price is not None:
+        if sl > 0 and abs(close_price - sl) <= max(0.05, abs(open_price - sl) * 0.05):
+            reason_text = "SL"
+        elif tp > 0 and abs(close_price - tp) <= max(0.05, abs(tp - open_price) * 0.05):
+            reason_text = "TP"
+
+    result = "UNKNOWN"
+    if profit is not None:
+        result = "WIN" if profit > 0 else "LOSS" if profit < 0 else "BE"
+    elif reason_text == "TP":
+        result = "WIN"
+    elif reason_text == "SL":
+        result = "LOSS"
+
+    eval_text = "BAGUS" if result == "WIN" else "PERLU EVALUASI" if result == "LOSS" else "NETRAL"
+    return {
+        "reason": reason_text,
+        "result": result,
+        "eval": eval_text,
+        "risk": risk,
+        "reward_plan": reward,
+        "rr_plan": rr_plan,
+        "rr_actual": rr_actual,
+    }
+
+
+def append_close_log(row: dict) -> None:
+    CLOSE_LOG.parent.mkdir(parents=True, exist_ok=True)
+    exists = CLOSE_LOG.exists()
+    header = ["time_close","ticket","bot","symbol","side","lot","open","close","sl","tp","profit","close_reason","result","eval","rr_plan","rr_actual","open_time","account"]
+    with CLOSE_LOG.open("a", encoding="utf-8", newline="") as f:
+        import csv
+        w = csv.DictWriter(f, fieldnames=header)
+        if not exists:
+            w.writeheader()
+        w.writerow({k: row.get(k, "") for k in header})
+
+
 def format_close_message(ticket: int, pos_snapshot: dict, account: int | None = None) -> str:
     sym = pos_snapshot.get("symbol", "?")
     side = pos_snapshot.get("side", "?")
     lot = float(pos_snapshot.get("volume", 0) or 0)
     open_price = float(pos_snapshot.get("price_open", 0) or 0)
+    sl = float(pos_snapshot.get("sl", 0) or 0)
+    tp = float(pos_snapshot.get("tp", 0) or 0)
     magic = int(pos_snapshot.get("magic", 0) or 0)
     bot = bot_open_label(magic)
 
     close_price = None
     profit = None
     close_time = None
+    deal_reason = None
     try:
         deals = mt5.history_deals_get(position=ticket)
         if deals:
@@ -116,6 +189,34 @@ def format_close_message(ticket: int, pos_snapshot: dict, account: int | None = 
             profit += float(getattr(d, "swap", 0) or 0)
             profit += float(getattr(d, "commission", 0) or 0)
             close_time = _utc_naive(getattr(d, "time", 0)).strftime(TS_FORMAT)
+            deal_reason = int(getattr(d, "reason", -1))
+    except Exception:
+        pass
+
+    ev = evaluate_close(pos_snapshot, close_price, profit, deal_reason)
+
+    # log to file
+    try:
+        append_close_log({
+            "time_close": close_time or datetime.now(timezone.utc).strftime(TS_FORMAT),
+            "ticket": ticket,
+            "bot": bot,
+            "symbol": sym,
+            "side": side,
+            "lot": f"{lot:.2f}",
+            "open": f"{open_price:.2f}",
+            "close": "" if close_price is None else f"{close_price:.2f}",
+            "sl": f"{sl:.2f}",
+            "tp": f"{tp:.2f}",
+            "profit": "" if profit is None else f"{profit:.2f}",
+            "close_reason": ev["reason"],
+            "result": ev["result"],
+            "eval": ev["eval"],
+            "rr_plan": "" if ev["rr_plan"] is None else f"{ev['rr_plan']:.2f}",
+            "rr_actual": "" if ev["rr_actual"] is None else f"{ev['rr_actual']:.2f}",
+            "open_time": pos_snapshot.get("time_open", ""),
+            "account": account or "",
+        })
     except Exception:
         pass
 
@@ -129,8 +230,15 @@ def format_close_message(ticket: int, pos_snapshot: dict, account: int | None = 
     if profit is not None:
         sign = "+" if profit >= 0 else ""
         lines.append(f"profit       {sign}{profit:.2f}")
+    lines.append(f"alasan tutup {ev['reason']}")
+    lines.append(f"hasil        {ev['result']} ({ev['eval']})")
+    if ev["rr_actual"] is not None:
+        lines.append(f"RR aktual    {ev['rr_actual']:.2f}")
+    elif ev["rr_plan"] is not None:
+        lines.append(f"RR rencana   {ev['rr_plan']:.2f}")
     lines.append(f"tiket {ticket} | {_layer(magic)}")
     lines.append(f"waktu {close_time or datetime.now(timezone.utc).strftime(TS_FORMAT)}")
+    lines.append("Laporan: brain/notify/closed_positions.csv")
     return "\n".join(lines)
 
 

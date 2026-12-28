@@ -36,4 +36,4 @@ DENGAN ANALISIS SEPERTI BERIKUT:
 
 EXAMPLE:
 Candle mulai menunjukkan adanya indikasi bulish dari trendline sebelumnya yang menunjukkan bearish, harga menyentuh Resistance 1
-yang didukung dengan kejenuhan pasar untuk menjual/SELL. RSI pada timeframe m1 dan m5 sudah menyentuh diangka 30
+yang didukung dengan kejenuhan pasar untuk menjual/SELL. RSI pada timeframe m1 dan m5 sudah menyentuh diangka 30.

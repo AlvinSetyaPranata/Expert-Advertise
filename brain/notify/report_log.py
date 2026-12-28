@@ -10,7 +10,9 @@ trading suggestion go to WhatsApp.
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -86,6 +88,23 @@ def download_report(url: str, token: str, out: Path | None = None,
         raise SendError(f"report download: HTTP {status}")
     text = raw.decode("utf-8", errors="replace")
     if out is not None:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(raw)
+        temp_path = None
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="wb", prefix=f".{out.name}.", suffix=".tmp",
+                dir=out.parent, delete=False,
+            ) as temp_file:
+                temp_path = Path(temp_file.name)
+                temp_file.write(raw)
+                temp_file.flush()
+                os.fsync(temp_file.fileno())
+            os.replace(temp_path, out)
+        except OSError as exc:
+            if temp_path is not None:
+                try:
+                    temp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            raise SendError(f"could not save report to {out}: {exc}") from exc
     return text

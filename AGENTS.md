@@ -473,9 +473,16 @@ VOID runs) and never fires in the Strategy Tester. So notifications live entirel
   is Indonesian. Startup (`--notify-start`) and daily trading suggestion (`--daily-suggestion`) use
   the `EXAMPLE.txt` format (`PRICE BERJALAN`, `SARAN MARKET <datetime>`, `OPEN BUY/SELL` +
   `PRICE/SL/TP` or the exact breakout line `Harga terindikasi akan breakout, tidak ada saran open order`,
-  `Arah Trend`, `Area PRZ`, `Indicator & Timeframes`, `Rangkuman Analisa`). Built by
+  `Arah Trend`, `Area PRZ`, `Indicator & Timeframes`, `Rangkuman Analisa`). The suggestion is sent
+  standalone with `Pattern Bot` as line 1; do not prepend watcher/account status above it. Built by
   `brain/notify/rsi_prz_watch.py` (Python-only RSI PRZ analyzer; default `--lookback 500` previous
   **closed** candles per TF M15/M30/H1/H4, not months; `--months` fallback only when `--lookback 0`).
+  Classic R1/R2/R3/PIVOT/S1/S2/S3 use the last closed D1 OHLC candle fetched directly with
+  `mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_D1, 1, 1)`; formulas use H/L/C (O is retained for
+  traceability, not used by classic pivots). Do not manually search prices for these levels.
+  Non-breakout trading suggestions default to 1:1 risk:reward: preserve the selected SL and set
+  TP to the same distance from entry. `market_suggestion(..., risk_reward=...)` can explicitly
+  override the ratio; the default remains 1.0. Breakout-only advice has no order levels.
   Python bot RSI advice: SELL at/above 70, BUY at/below 30. No EA/ML/training change.
 - **Unified service (2026-12-28):** `brain/notify/bot_service.py` is the one PC-side script for
   real-time open/close position alerts (Indonesian, `Pattern/Harmonic/Volume bot open` labels),
@@ -496,7 +503,10 @@ VOID runs) and never fires in the Strategy Tester. So notifications live entirel
   bearer token + IP allow-list as `/notify` and **never call a WhatsApp provider**. URL is derived
   from `WA_WEBHOOK_URL` by replacing `/notify` with `/report` (override `WA_REPORT_URL` /
   `--report-url`); token defaults to `WA_WEBHOOK_TOKEN` (`WA_REPORT_TOKEN` / `--report-token`).
-  PC helpers: `brain/notify/report_log.py` and
+  PC helper: `brain/notify/download_research_report.py`; use `--url` / `--report-url` and
+  `--token` / `--report-token` interchangeably. A bearer token is required. `--out` saves the full
+  response with atomic replacement; `--stdout` prints instead, and `--tail N` limits printed lines.
+  `--timeout` defaults to 30 seconds. `research_report.log` is a generated local artifact. Run:
   ```powershell
   .\venv\Scripts\python.exe -m brain.notify.download_research_report --out research_report.log
   .\venv\Scripts\python.exe -m brain.notify.download_research_report --stdout --tail 80

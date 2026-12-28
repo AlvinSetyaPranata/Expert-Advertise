@@ -321,7 +321,9 @@ def format_message(pos, reason: str = "", account: int | None = None,
 def _startup_trading_summary(symbol: str = "XAUUSD") -> list[str]:
     # Best-effort RSI/volume trading suggestion for startup message (EXAMPLE format).
     try:
-        from brain.notify.rsi_prz_watch import compute_tf, build_message as build_prz_message, TF_MAP
+        from brain.notify.rsi_prz_watch import (
+            compute_tf, build_message as build_prz_message, fetch_classic_pivots, TF_MAP,
+        )
     except Exception:
         return ["Saran trading: (tidak tersedia)"]
     try:
@@ -335,50 +337,18 @@ def _startup_trading_summary(symbol: str = "XAUUSD") -> list[str]:
             tf = TF_MAP.get(name)
             if tf is None:
                 continue
-            per_day = {"M15": 96, "M30": 48, "H1": 24, "H4": 6}.get(name, 24)
-            lookback = 6 * 22 * per_day
-            results.append(compute_tf(symbol, name, tf, lookback, 14, 30.0, 70.0))
-        return ["", build_prz_message(symbol, results, [], price=price)]
+            results.append(compute_tf(symbol, name, tf, 500, 14, 30.0, 70.0))
+        pivots = fetch_classic_pivots(symbol)
+        return ["", build_prz_message(symbol, results, [], price=price, pivots=pivots)]
     except Exception as exc:
-        return ["", f"Saran trading: error ({exc})"]
+        return [f"Pattern Bot\n{symbol}\nPRICE BERJALAN: -\n\nData saran tidak tersedia ({exc})."]
 
 
 def format_startup_message(info, args) -> str:
-    """Startup/config message sent once on watcher init."""
-    when = datetime.now(timezone.utc).strftime(TS_FORMAT)
-    login = getattr(info, "login", args.account_label or "?")
-    server = getattr(info, "server", "") or ""
-    name = getattr(info, "name", "") or ""
-    company = getattr(info, "company", "") or ""
-    currency = getattr(info, "currency", "") or ""
-    balance = getattr(info, "balance", None)
-    equity = getattr(info, "equity", None)
-
-    lines = ["Pattern / Harmonic / Volume bot open | BOT MULAI"]
-    if args.account_label:
-        lines[0] += f" | {args.account_label}"
-    acct = str(login)
-    if server:
-        acct += f" ({server})"
-    lines.append(f"akun     {acct}")
-    if name:
-        lines.append(f"nama     {name}")
-    if company:
-        lines.append(f"broker   {company}")
-    if balance is not None and equity is not None:
-        money = f"{float(balance):.2f}"
-        if currency:
-            money += f" {currency}"
-        lines.append(f"saldo    {money}  ekuitas {float(equity):.2f}")
-    if args.mode:
-        lines.append(f"mode     {args.mode}")
-    lines.append(f"magic    {','.join(str(m) for m in args.magics)}")
-    lines.append(f"log      {args.log}")
-    lines.append(f"channel  {args.channel}")
-    lines.append(when)
+    """Send the trading suggestion alone, in the EXAMPLE.txt message format."""
     symbol = getattr(args, "symbol", None) or os.environ.get("MT5_SYMBOL", "XAUUSD")
-    lines.extend(_startup_trading_summary(symbol))
-    return "\n".join(lines)
+    summary = _startup_trading_summary(symbol)
+    return "\n".join(line for line in summary if line)
 
 
 # --------------------------------------------------------------------------- #

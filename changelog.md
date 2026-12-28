@@ -11,6 +11,11 @@ same edit. Never overwrite earlier entries — append only.
 
 | Date / time | Change | File(s) touched | Result / status |
 |---|---|---|---|
+| 2026-12-28 | **Trading suggestion defaults to 1:1 risk:reward**: keep the selected SL and calculate TP at equal distance from entry; document the default | `brain/notify/rsi_prz_watch.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - applies to non-breakout suggestions; EA execution settings unchanged; no test run |
+| 2026-12-28 | **AGENTS.md updated for pivot/message/downloader behavior**: classic pivots source MT5 closed D1 OHLC, startup suggestion begins with `Pattern Bot`, downloader aliases/token/atomic save documented | `AGENTS.md`, `changelog.md` | **DOC UPDATED** - current notification behavior and commands recorded |
+| 2026-12-28 | **Research log downloader hardened**: added documented flag aliases, required bearer token, timeout validation, and atomic local save | `brain/notify/download_research_report.py`, `brain/notify/report_log.py`, `brain/gateway/README.md`, `changelog.md` | **CODE UPDATED** - complete GET response replaces local file atomically; no test run |
+| 2026-12-28 | **Startup trading suggestion now follows EXAMPLE.txt from line 1**: removed watcher/account preamble above `Pattern Bot`; fallback also starts with the template header | `brain/notify/open_orders.py`, `changelog.md` | **CODE UPDATED** - startup suggestion is standalone and begins `Pattern Bot` |
+| 2026-12-28 | **Classic pivot uses MT5 D1 OHLC data**: fetch the last closed bar via `copy_rates_from_pos`, retain O/H/L/C for traceability, expose `PIVOT` and compatibility alias `P` | `brain/notify/rsi_prz_watch.py`, `changelog.md` | **CODE UPDATED** - calculation uses MT5 candle H/L/C; no manual price search |
 | 2026-12-28 | **AGENTS.md diperbarui** untuk dokumentasi laporan riset ke log VPS (`/report`, bukan WA), status bot + saran harian Indonesia, `bot_service` gabungan, jendela 500 candle close, `download_research_report`, dan aturan pakai `venv` (bukan `.venv-lora`) | `AGENTS.md`, `changelog.md` | **DOC OK** - selaras dengan `9d0cd48`; EA/preset/model tidak diubah (`52cb3372828cca11`) |
 | 2026-12-28 | **Laporan riset ke log VPS (bukan WA) + status bot & saran harian tetap WA**: tambah `POST /report` (append) dan `GET /report` (text/plain) di gateway dengan token + IP allow-list yang sama; `bot_service` unggah laporan riset ke VPS (`report_log.upload_report`) dan kirim `STATUS BOT` berkala ke WA; `download_research_report.py` untuk tarik log VPS; volume Docker `wa_reports:/data` + `WA_REPORT_LOG=/data/research_reports.log`; perbaiki indentation `brain/config.py` agar CI compileall lolos | `brain/gateway/wa_service.py`, `brain/gateway/Dockerfile`, `brain/gateway/docker/docker-compose.yml`, `brain/gateway/docker/docker-compose.ghcr.yml`, `brain/gateway/README.md`, `brain/notify/bot_service.py`, `brain/notify/report_log.py` (new), `brain/notify/download_research_report.py` (new), `brain/config.py`, `.env.example`, `changelog.md` | **CODE OK (local)** - compileall PASS, `dev.check_workflows` PASS, local gateway HTTP POST/GET `/report` + auth + CLI download PASS, `bot_service` research upload-only PASS (deliver tidak dipanggil), `open_orders --selftest` PASS; VPS redeploy diperlukan agar `/report` aktif; EA/preset/model tidak diubah (`52cb3372828cca11`) |
 | 2026-12-28 | **Watcher startup ringkasan trading + notifikasi WA/Telegram Indonesia + RSI PRZ harian + bot_service gabungan + format pesan EXAMPLE.txt**: startup watcher (`--notify-start`) kirim ringkasan saran market; notifikasi WA/Telegram utama di-Indonesiakan; `rsi_prz_watch` tambah `--daily`; `bot_service.py` gabung open/close real-time + saran harian + laporan riset; format saran WA disesuaikan ke `EXAMPLE.txt` (PRICE BERJALAN, SARAN MARKET <datetime>, OPEN BUY/SELL+PRICE/SL/TP atau breakout, Area PRZ, Indicator & Timeframes, Rangkuman Analisa); jendela belajar RSI PRZ diubah ke default **500 candle close sebelumnya** (`--lookback 500`) | `brain/notify/open_orders.py`, `brain/notify/rsi_prz_watch.py`, `brain/notify/pattern_report.py`, `brain/notify/bot_service.py`, `brain/gateway/wa_service.py`, `changelog.md` | **CODE OK (local)** - py_compile PASS; `open_orders --selftest` PASS (label bot open tetap); `rsi_prz_watch --dry-run` default 500-candle EXAMPLE format PASS; breakout line exact PASS; baseline/model/EA/preset tidak diubah (`52cb3372828cca11` tetap) |
@@ -3883,3 +3888,70 @@ prints all 3 messages with all 3 bot sections; both EAs compile **0 errors / 0 w
 | Change | File(s) | Result |
 |---|---|---|
 | Dokumentasi notifikasi: laporan riset ke log VPS `/report` (bukan WA), status bot + saran harian WA, `bot_service`, RSI PRZ `--lookback 500`, `download_research_report`, aturan `venv` | `AGENTS.md` | OK (selaras dengan commit `9d0cd48`; model/EA/preset tidak diubah) |
+
+## 2026-12-28 - Startup suggestion uses EXAMPLE.txt from line 1
+
+The watcher startup notification now sends the trading suggestion as a standalone message. It no
+longer prepends watcher/account status above `Pattern Bot`; unavailable-data fallback starts with
+the same template header.
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Remove startup/account preamble and return the EXAMPLE-formatted suggestion as the startup message | `brain/notify/open_orders.py` | Code updated; first line is `Pattern Bot` |
+
+## 2026-12-28 - Research log downloader hardened
+
+The local CLI downloads the VPS `/report` plain-text log, saves it under the requested output path,
+or prints the full report / requested tail to stdout. Added aliases matching the gateway docs,
+explicit token validation, and atomic replacement of the local file after a complete successful
+response. VPS endpoint and log behavior are unchanged.
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Add `--report-url` / `--report-token` aliases, validate token/timeout/tail, and retain `--stdout` / `--tail` | `brain/notify/download_research_report.py` | Code updated; compatible with existing `--url` / `--token` calls |
+| Save downloaded bytes through a same-directory temp file and atomic replace | `brain/notify/report_log.py` | Code updated; last complete local report is preserved on interrupted writes |
+| Document token requirement and atomic save | `brain/gateway/README.md` | Docs updated |
+
+## 2026-12-28 - AGENTS.md notification handoff update
+
+Updated the notification handoff with the latest implementation details: standalone EXAMPLE-format
+suggestions begin with `Pattern Bot`; classic pivot levels use MT5's previous closed D1 OHLC rate
+(H/L/C in the classic formulas); and the local VPS report downloader's aliases, required token,
+output behavior, and atomic save are documented.
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Document the current classic pivot source/formulas, standalone suggestion header, and downloader usage/requirements | `AGENTS.md` | Updated to match current code |
+
+## 2026-12-28 - Suggestion risk:reward default set to 1:1
+
+Non-breakout trading suggestions preserve their selected stop loss and calculate take profit from
+the entry-to-stop distance using `risk_reward=1.0` by default. The function accepts an explicit
+ratio override. Breakout-only suggestions do not include open/SL/TP levels. This changes the
+analysis message calculation only; PatternBot EA execution inputs are untouched.
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Set default suggestion risk:reward to 1.0 and derive TP from entry/SL distance | `brain/notify/rsi_prz_watch.py` | Code updated; BUY/SELL TP distance equals SL distance by default |
+| Document default and scope | `AGENTS.md` | Updated; EA settings remain unchanged |
+
+## 2026-12-28 - Classic pivot key alias
+
+Classic pivot levels come directly from MT5's last completed D1 OHLC rate returned by
+`copy_rates_from_pos`. The full O/H/L/C candle is retained and shown for traceability. The classic
+formula uses H/L/C; the bar open is not part of the formula. Added an explicit `PIVOT` result key
+and updated internal consumers and message label. Kept `P` as a compatibility alias.
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Fetch prior closed D1 OHLC directly from MT5; expose `PIVOT` alongside legacy `P`; use MT5 H/L/C for classic levels | `brain/notify/rsi_prz_watch.py` | Code updated; no manual price search |

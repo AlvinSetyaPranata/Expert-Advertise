@@ -107,6 +107,10 @@ Download for analysis:
 .\venv\Scripts\python.exe -m brain.notify.download_research_report --stdout --tail 80
 ```
 
+`--url` / `--report-url` and `--token` / `--report-token` are equivalent. The report token is
+required; set `WA_REPORT_TOKEN` (or `WA_WEBHOOK_TOKEN`) in `.env`, or pass it on the command line.
+Downloads replace the local output atomically after the complete response has arrived.
+
 ---
 
 ## 2. Local smoke test (no account, no VPS)

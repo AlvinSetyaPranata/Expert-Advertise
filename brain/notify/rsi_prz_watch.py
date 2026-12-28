@@ -4,12 +4,18 @@ RSI PRZ (Potential Reversal Zone) analysis -> WhatsApp gateway.
 Analysis only. No orders. No EA/model changes.
 
 What it does
-- Scans closed bars on M15/M30/H1/H4 (below D1).
+- Scans closed bars on M15/M30/H1/H4 (below D1), default 500 bars per TF.
 - RSI(14, Wilder) touches: <=30 (oversold) and >=70 (overbought).
-- For each touch bar records price range = high-low.
-- Reports average touch-bar range and a PRZ price range per TF.
-- Sends a WA message via the VPS gateway when price touches the PRZ high
-  (standby alert), deduped per TF/side/bar.
+- For each touch bar records price range = high-low; reports PRZ price range per TF
+  and sends standby alerts when price touches a PRZ boundary (deduped per TF/side/bar).
+- Support / Resistance / Pivot use the **classic pivot point formula** from the last
+  **closed D1 bar** (H, L, C):
+      P  = (H + L + C) / 3
+      R1 = 2*P - L          S1 = 2*P - H
+      R2 = P + (H - L)      S2 = P - (H - L)
+      R3 = H + 2*(P - L)    S3 = L - 2*(H - P)
+  Entry SL/TP also reference these unbiased classic levels (fallback to PRZ/ATR
+  only if pivot data is unavailable).
 
 Run:
     .\\venv\\Scripts\\python.exe -m brain.notify.rsi_prz_watch --dry-run
@@ -51,6 +57,7 @@ TF_MAP = {
     "H4": mt5.TIMEFRAME_H4,
 }
 DEFAULT_TFS = ("M15", "M30", "H1", "H4")
+DEFAULT_RISK_REWARD = 1.0
 STATE_PATH = Path(__file__).resolve().parent / "rsi_prz_state.json"
 
 
@@ -94,6 +101,50 @@ class TouchStats:
 
 def _fmt_time(epoch: int) -> str:
     return time.strftime("%Y.%m.%d %H:%M", time.gmtime(epoch))
+
+
+def classic_pivots(high: float, low: float, close: float) -> dict | None:
+    """Classic (floor-trader) pivot points from a completed session's H/L/C.
+
+    P  = (H + L + C) / 3
+    R1 = 2P - L,  R2 = P + (H - L),  R3 = H + 2(P - L)
+    S1 = 2P - H,  S2 = P - (H - L),  S3 = L - 2(H - P)
+    """
+    if not all(np.isfinite(float(x)) for x in (high, low, close)) or high < low:
+        return None
+    p = (high + low + close) / 3.0
+    rng = high - low
+    return {
+        "PIVOT": p,
+        # Keep the short alias for existing callers and cached integrations.
+        "P": p,
+        "R1": 2 * p - low,
+        "R2": p + rng,
+        "R3": high + 2 * (p - low),
+        "S1": 2 * p - high,
+        "S2": p - rng,
+        "S3": low - 2 * (high - p),
+        "H": float(high), "L": float(low), "C": float(close),
+    }
+
+
+def fetch_classic_pivots(symbol: str = "XAUUSD") -> dict | None:
+    """Compute classic pivots from the last CLOSED D1 bar (shift=1)."""
+    try:
+        rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_D1, 1, 1)
+    except Exception:
+        return None
+    if rates is None or len(rates) < 1:
+        return None
+    bar = rates[-1]
+    out = classic_pivots(float(bar["high"]), float(bar["low"]), float(bar["close"]))
+    if out is None:
+        return None
+    # Keep the full MT5 OHLC candle for traceability; classic pivots use H/L/C.
+    out["O"] = float(bar["open"])
+    out["source"] = "D1 closed"
+    out["bar_time"] = _fmt_time(int(bar["time"]))
+    return out
 
 
 def compute_tf(symbol: str, tf_name: str, tf: int, lookback: int, period: int,
@@ -204,8 +255,12 @@ def _zone_text(s):
     return f"{s.avg_low:.2f} - {s.avg_high:.2f}"
 
 
-def market_suggestion(results: list[dict], price: float) -> dict:
+def market_suggestion(results: list[dict], price: float, pivots: dict | None = None,
+                      risk_reward: float = DEFAULT_RISK_REWARD) -> dict:
     # Analysis-only suggestion: continue vs breakout supported by volume.
+    risk_reward = float(risk_reward)
+    if not np.isfinite(risk_reward) or risk_reward <= 0:
+        raise ValueError("risk_reward must be a finite number greater than zero")
     r = _pick_main(results)
     if r is None:
         return {"direction": "UNKNOWN", "breakout": False, "open_price": price, "sl": 0, "tp": 0, "text": "Data tidak cukup.", "r": None}
@@ -236,37 +291,35 @@ def market_suggestion(results: list[dict], price: float) -> dict:
 
     if trend == "bullish":
         direction = "BUY"
-        open_price = min(close, os_s.avg_high) if os_s else min(close, sma20)
-        sl = (os_s.avg_low - atr_like * 0.2) if os_s else (open_price - atr_like)
-        tp = (ob_s.avg_low) if ob_s else (open_price + atr_like * 2)
-        if tp <= open_price:
-            tp = open_price + atr_like * 2
+        # Use the nearest classic support below entry as SL; TP follows configured R:R.
+        sl_cand = [float(pivots[k]) for k in ("S1", "S2", "S3", "PIVOT")
+                   if pivots and float(pivots[k]) < close] if pivots else []
+        sl = max(sl_cand) if sl_cand else ((os_s.avg_low - atr_like * 0.2) if os_s else close - atr_like)
+        open_price = close
+        if sl >= open_price:
+            sl = open_price - atr_like
+        tp = open_price + (open_price - sl) * risk_reward
     else:
         direction = "SELL"
-        open_price = max(close, ob_s.avg_low) if ob_s else max(close, sma20)
-        sl = (ob_s.avg_high + atr_like * 0.2) if ob_s else (open_price + atr_like)
-        tp = (os_s.avg_high) if os_s else (open_price - atr_like * 2)
-        if tp >= open_price:
-            tp = open_price - atr_like * 2
+        sl_cand = [float(pivots[k]) for k in ("R1", "R2", "R3", "PIVOT")
+                   if pivots and float(pivots[k]) > close] if pivots else []
+        sl = min(sl_cand) if sl_cand else ((ob_s.avg_high + atr_like * 0.2) if ob_s else close + atr_like)
+        open_price = close
+        if sl <= open_price:
+            sl = open_price + atr_like
+        tp = open_price - (sl - open_price) * risk_reward
 
     return {"direction": direction, "breakout": False, "open_price": open_price, "sl": sl, "tp": tp,
+            "risk_reward": risk_reward,
             "text": "Lanjut tren, volume tidak mendukung breakout.", "r": r, "rvol": rvol, "trend": trend}
 
 
-def _pick_zone(results, side: str, idx: int):
-    found = []
-    for tf in ("M15", "M30", "H1", "H4"):
-        for r in results:
-            if r.get("tf") == tf and r.get(side):
-                found.append((tf, r[side]))
-    if idx < len(found):
-        return found[idx]
-    return None
-
-
-def build_message(symbol: str, results: list[dict], alerts: list[str], price: float = 0.0) -> str:
+def build_message(symbol: str, results: list[dict], alerts: list[str], price: float = 0.0,
+                  pivots: dict | None = None) -> str:
     now = _fmt_time(int(time.time()))
-    sug = market_suggestion(results, price)
+    if pivots is None:
+        pivots = fetch_classic_pivots(symbol)
+    sug = market_suggestion(results, price, pivots)
     rmain = sug.get("r") or _pick_main(results) or {}
     trend = str((sug.get("trend") or rmain.get("trend") or "range")).upper()
 
@@ -297,33 +350,25 @@ def build_message(symbol: str, results: list[dict], alerts: list[str], price: fl
         "- Area PRZ:",
     ]
 
-    os1 = _pick_zone(results, "oversold", 0)
-    os2 = _pick_zone(results, "oversold", 1)
-    os3 = _pick_zone(results, "oversold", 2)
-    ob1 = _pick_zone(results, "overbought", 0)
-    ob2 = _pick_zone(results, "overbought", 1)
-    ob3 = _pick_zone(results, "overbought", 2)
-
-    def zlabel(z):
-        if not z: return "-"
-        tf, s = z
-        return f"{s.avg_low:.2f} - {s.avg_high:.2f} ({tf})"
-
-    pivot = "-"
-    if isinstance(rmain, dict):
-        os_s = rmain.get("oversold"); ob_s = rmain.get("overbought")
-        if os_s and ob_s:
-            pivot = f"{((os_s.avg_high + ob_s.avg_low)/2):.2f}"
-        elif os_s:
-            pivot = f"{os_s.avg_high:.2f}"
-        elif ob_s:
-            pivot = f"{ob_s.avg_low:.2f}"
-
-    lines.append(f"1. Support 1 => {zlabel(os1)}")
-    lines.append(f"2. Support 2 => {zlabel(os2)}")
-    lines.append(f"3. Resistance 1 => {zlabel(ob1)}")
-    lines.append(f"4. Resistance 2 => {zlabel(ob2)}")
-    lines.append(f"5. Pivot => {pivot}")
+    if pivots:
+        meta = (f" (Classic Pivot: MT5 D1 OHLC {pivots.get('bar_time','')} "
+                f"O={pivots['O']:.2f} H={pivots['H']:.2f} "
+                f"L={pivots['L']:.2f} C={pivots['C']:.2f})")
+        s1, s2, s3 = pivots["S1"], pivots["S2"], pivots["S3"]
+        r1, r2, r3 = pivots["R1"], pivots["R2"], pivots["R3"]
+        p = pivots["PIVOT"]
+        lines[-1] = "- Area PRZ:" + meta
+        lines.append(f"1. Support 1 (S1) => {s1:.2f}")
+        lines.append(f"2. Support 2 - 3 (S2 / S3) => {s2:.2f} - {s3:.2f}")
+        lines.append(f"3. Resistance 1 (R1) => {r1:.2f}")
+        lines.append(f"4. Resistance 2 - 3 (R2 / R3) => {r2:.2f} - {r3:.2f}")
+        lines.append(f"5. Pivot (PIVOT) => {p:.2f}")
+    else:
+        lines.append("- (data D1 close tidak tersedia untuk Classic Pivot)")
+        for label in ("1. Support 1 (S1)", "2. Support 2 - 3 (S2 / S3)",
+                      "3. Resistance 1 (R1)", "4. Resistance 2 - 3 (R2 / R3)",
+                      "5. Pivot (PIVOT)"):
+            lines.append(f"{label} => -")
 
     lines += ["", "- Indicator & Timeframes:", ""]
     for name in ("M15", "M30", "H1", "H4"):
@@ -433,6 +478,7 @@ def main(argv=None) -> int:
                 results.append(compute_tf(args.symbol, name, tf, lookback, args.period,
                                           args.oversold, args.overbought))
             alerts = find_alerts(results, price)
+            pivots = fetch_classic_pivots(args.symbol)
             # dedupe alerts by key+day
             day = time.strftime("%Y%m%d", time.gmtime())
             new_alerts = []
@@ -445,9 +491,7 @@ def main(argv=None) -> int:
             if len(sent) > 2000:
                 for k in sorted(sent)[:1000]:
                     sent.pop(k, None)
-            msg = build_message(args.symbol, results, new_alerts, price=price)
-            msg = msg.replace("Jendela belajar: candle sebelumnya (default 4-8 bulan)",
-                              f"Jendela belajar: {args.months} bulan terakhir" + (" (override bar)" if args.lookback>0 else ""))
+            msg = build_message(args.symbol, results, new_alerts, price=price, pivots=pivots)
             print(msg)
 
             # daily mode: send suggestion once per UTC day (immediate on first run)

@@ -38,7 +38,9 @@ from brain.notify.open_orders import (
     format_message, format_startup_message, send_heartbeat, _heartbeat_url,
     bot_open_label, _side, _layer, _utc_naive,
 )
-from brain.notify.rsi_prz_watch import compute_tf, build_message as build_prz_message, TF_MAP
+from brain.notify.rsi_prz_watch import (
+    compute_tf, build_message as build_prz_message, fetch_classic_pivots, TF_MAP,
+)
 from brain.notify.report_log import upload_report, report_url
 
 SERVICE_STATE = ROOT / "brain" / "notify" / "bot_service_state.json"
@@ -75,7 +77,8 @@ def build_suggestion_message(symbol: str, months: int = 6, lookback: int = 500) 
             continue
         lb = lookback if lookback > 0 else bars_for_months(name, months)
         results.append(compute_tf(symbol, name, tf, lb, 14, 30.0, 70.0))
-    return build_prz_message(symbol, results, [], price=price)
+    pivots = fetch_classic_pivots(symbol)
+    return build_prz_message(symbol, results, [], price=price, pivots=pivots)
 
 
 CLOSE_LOG = ROOT / "brain" / "notify" / "closed_positions.csv"

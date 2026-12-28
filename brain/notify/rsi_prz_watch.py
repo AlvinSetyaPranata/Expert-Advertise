@@ -167,47 +167,6 @@ def _fmt_stats(s: TouchStats | None) -> list[str]:
     ]
 
 
-def build_message(symbol: str, results: list[dict], alerts: list[str], price: float = 0.0) -> str:
-    lines = [
-        "ANALISIS RSI PRZ",
-        f"Simbol: {symbol}",
-        "TF: M15/M30/H1/H4 RSI(14) 30/70",
-        "Jendela belajar: candle sebelumnya (default 4-8 bulan)",
-        "Hanya analisis (bukan order)",
-        "",
-    ]
-    # market suggestion (continue vs breakout supported by volume)
-    lines.extend(market_suggestion(results, price))
-    lines.append("")
-
-    if alerts:
-        lines.append("SIAGA (harga sentuh PRZ):")
-        for a in alerts[:8]:
-            lines.append(f"- {a}")
-        lines.append("")
-
-    for r in results:
-        rvol = r.get("rvol")
-        vol_s = f" RVOL={rvol:.2f}x" if isinstance(rvol, (int, float)) else ""
-        lines.append(f"[{r['tf']}] close={r.get('last_close',0):.2f} RSI={_fmt(r.get('last_rsi'))}{vol_s}")
-        if r.get("error"):
-            lines.append(f"  err: {r['error']}")
-            continue
-        os_s = r.get("oversold")
-        ob_s = r.get("overbought")
-        if os_s:
-            lines.append(f"  OS<=30: n={os_s.count} PRZ {os_s.avg_low:.2f}-{os_s.avg_high:.2f}")
-        else:
-            lines.append("  OS<=30: -")
-        if ob_s:
-            lines.append(f"  OB>=70: n={ob_s.count} PRZ {ob_s.avg_low:.2f}-{ob_s.avg_high:.2f}")
-        else:
-            lines.append("  OB>=70: -")
-    lines.append("")
-    lines.append("Rute: PC->VPS->WA")
-    return "\n".join(lines).strip()
-
-
 def _fmt(v):
     return "n/a" if v is None or (isinstance(v, float) and np.isnan(v)) else f"{v:.1f}"
 
@@ -426,8 +385,8 @@ def send_report(text: str, args) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="RSI PRZ analysis (30/70 touch-bar ranges) -> WA gateway")
     ap.add_argument("--symbol", default=os.environ.get("MT5_SYMBOL", "XAUUSD"))
-    ap.add_argument("--lookback", type=int, default=0, help="closed bars to scan per TF (overrides --months when >0)")
-    ap.add_argument("--months", type=int, default=6, help="learn from previous N months of candles (default 6, suggested 4-8)")
+    ap.add_argument("--lookback", type=int, default=500, help="closed bars to scan per TF (default 500; overrides --months when >0)")
+    ap.add_argument("--months", type=int, default=6, help="learn from previous N months of candles (used only when --lookback 0)")
     ap.add_argument("--period", type=int, default=14)
     ap.add_argument("--oversold", type=float, default=30.0)
     ap.add_argument("--overbought", type=float, default=70.0)

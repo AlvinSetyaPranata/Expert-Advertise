@@ -61,7 +61,7 @@ def bars_for_months(tf_name: str, months: int) -> int:
     return max(200, months * 22 * per_day)
 
 
-def build_suggestion_message(symbol: str, months: int = 6) -> str:
+def build_suggestion_message(symbol: str, months: int = 6, lookback: int = 500) -> str:
     tick = mt5.symbol_info_tick(symbol)
     if tick is None:
         return f"Pattern Bot\n{symbol}\nPRICE BERJALAN: -\n\nData tick tidak tersedia."
@@ -71,7 +71,8 @@ def build_suggestion_message(symbol: str, months: int = 6) -> str:
         tf = TF_MAP.get(name)
         if tf is None:
             continue
-        results.append(compute_tf(symbol, name, tf, bars_for_months(name, months), 14, 30.0, 70.0))
+        lb = lookback if lookback > 0 else bars_for_months(name, months)
+        results.append(compute_tf(symbol, name, tf, lb, 14, 30.0, 70.0))
     return build_prz_message(symbol, results, [], price=price)
 
 
@@ -298,7 +299,7 @@ def send_daily_suggestion(args, state: dict) -> bool:
     sent = state.setdefault("sent", {})
     if key in sent:
         return False
-    msg = build_suggestion_message(args.symbol, months=args.months)
+    msg = build_suggestion_message(args.symbol, months=args.months, lookback=args.lookback)
     deliver(msg, args)
     sent[key] = int(time.time())
     print(f"[daily suggestion sent] {args.symbol}")
@@ -332,7 +333,8 @@ def main(argv=None) -> int:
     ap.add_argument("--webhook-url", default=os.environ.get("WA_WEBHOOK_URL"))
     ap.add_argument("--webhook-token", default=os.environ.get("WA_WEBHOOK_TOKEN"))
     ap.add_argument("--symbol", default=os.environ.get("MT5_SYMBOL", "XAUUSD"))
-    ap.add_argument("--months", type=int, default=6)
+    ap.add_argument("--lookback", type=int, default=500, help="closed bars to scan per TF (default 500)")
+    ap.add_argument("--months", type=int, default=6, help="used only when --lookback 0")
     ap.add_argument("--magics", default=",".join(str(m) for m in WATCH_MAGICS))
     ap.add_argument("--interval", type=float, default=5.0, help="position poll seconds")
     ap.add_argument("--report-interval", type=int, default=3600, help="seconds between research report sends (0=off)")

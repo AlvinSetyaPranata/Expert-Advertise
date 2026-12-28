@@ -11,6 +11,7 @@ same edit. Never overwrite earlier entries — append only.
 
 | Date / time | Change | File(s) touched | Result / status |
 |---|---|---|---|
+| 2026-12-28 | **AGENTS.md diperbarui** untuk dokumentasi laporan riset ke log VPS (`/report`, bukan WA), status bot + saran harian Indonesia, `bot_service` gabungan, jendela 500 candle close, `download_research_report`, dan aturan pakai `venv` (bukan `.venv-lora`) | `AGENTS.md`, `changelog.md` | **DOC OK** - selaras dengan `9d0cd48`; EA/preset/model tidak diubah (`52cb3372828cca11`) |
 | 2026-12-28 | **Laporan riset ke log VPS (bukan WA) + status bot & saran harian tetap WA**: tambah `POST /report` (append) dan `GET /report` (text/plain) di gateway dengan token + IP allow-list yang sama; `bot_service` unggah laporan riset ke VPS (`report_log.upload_report`) dan kirim `STATUS BOT` berkala ke WA; `download_research_report.py` untuk tarik log VPS; volume Docker `wa_reports:/data` + `WA_REPORT_LOG=/data/research_reports.log`; perbaiki indentation `brain/config.py` agar CI compileall lolos | `brain/gateway/wa_service.py`, `brain/gateway/Dockerfile`, `brain/gateway/docker/docker-compose.yml`, `brain/gateway/docker/docker-compose.ghcr.yml`, `brain/gateway/README.md`, `brain/notify/bot_service.py`, `brain/notify/report_log.py` (new), `brain/notify/download_research_report.py` (new), `brain/config.py`, `.env.example`, `changelog.md` | **CODE OK (local)** - compileall PASS, `dev.check_workflows` PASS, local gateway HTTP POST/GET `/report` + auth + CLI download PASS, `bot_service` research upload-only PASS (deliver tidak dipanggil), `open_orders --selftest` PASS; VPS redeploy diperlukan agar `/report` aktif; EA/preset/model tidak diubah (`52cb3372828cca11`) |
 | 2026-12-28 | **Watcher startup ringkasan trading + notifikasi WA/Telegram Indonesia + RSI PRZ harian + bot_service gabungan + format pesan EXAMPLE.txt**: startup watcher (`--notify-start`) kirim ringkasan saran market; notifikasi WA/Telegram utama di-Indonesiakan; `rsi_prz_watch` tambah `--daily`; `bot_service.py` gabung open/close real-time + saran harian + laporan riset; format saran WA disesuaikan ke `EXAMPLE.txt` (PRICE BERJALAN, SARAN MARKET <datetime>, OPEN BUY/SELL+PRICE/SL/TP atau breakout, Area PRZ, Indicator & Timeframes, Rangkuman Analisa); jendela belajar RSI PRZ diubah ke default **500 candle close sebelumnya** (`--lookback 500`) | `brain/notify/open_orders.py`, `brain/notify/rsi_prz_watch.py`, `brain/notify/pattern_report.py`, `brain/notify/bot_service.py`, `brain/gateway/wa_service.py`, `changelog.md` | **CODE OK (local)** - py_compile PASS; `open_orders --selftest` PASS (label bot open tetap); `rsi_prz_watch --dry-run` default 500-candle EXAMPLE format PASS; breakout line exact PASS; baseline/model/EA/preset tidak diubah (`52cb3372828cca11` tetap) |
 | 2026-12-25 | **Python bot RSI thresholds changed**: SELL advice at/above 70, BUY advice at/below 30 (was 80/20, strict &gt;/&lt;) | `main.py`, `Indicators.py`, `changelog.md` | **CODE OK** - py_compile PASS; `RSI().signal(30/70)` returns BUY/SELL; MQL5 EA/PatternBot untouched |
@@ -3874,3 +3875,11 @@ prints all 3 messages with all 3 bot sections; both EAs compile **0 errors / 0 w
 | Persistensi log VPS + dokumentasi | `brain/gateway/Dockerfile`, `docker/docker-compose*.yml`, `brain/gateway/README.md`, `.env.example` | OK (compose parse + check_workflows PASS) |
 | Fix indentation `brain/config.py` | `brain/config.py` | OK (compileall CI PASS) |
 | EA / preset / model | (none) | untouched (`52cb3372828cca11`) |
+
+## 2026-12-28 - AGENTS.md update
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Dokumentasi notifikasi: laporan riset ke log VPS `/report` (bukan WA), status bot + saran harian WA, `bot_service`, RSI PRZ `--lookback 500`, `download_research_report`, aturan `venv` | `AGENTS.md` | OK (selaras dengan commit `9d0cd48`; model/EA/preset tidak diubah) |

@@ -405,7 +405,7 @@ baseline `52cb3372828cca11`.
 
 ---
 
-## Notifications (WhatsApp) — 2026-12-09, code complete, not deployed
+## Notifications (WhatsApp) — 2026-12-28, code complete (`9d0cd48`), VPS redeploy pending
 
 **The EA cannot notify anyone.** `PatternBot.mq5` and `PhaseEBridge.mq5` contain zero
 `SendNotification` / `WebRequest` / `Alert` / `SendMail` calls, and MQL5 has no native WhatsApp
@@ -464,11 +464,47 @@ VOID runs) and never fires in the Strategy Tester. So notifications live entirel
   `register_startup_task.ps1` (Scheduled Task, default AtLogOn). The watcher sends `POST /heartbeat`
   on init and every `--heartbeat-interval` (default 60s) to the VPS gateway (`/notify` -> `/heartbeat`,
   same token). Because the PC is usually NATed, liveness is PC->VPS (not VPS->PC). Gateway
-  (`brain/gateway/wa_service.py` v1.1) tracks last heartbeat per node; if no heartbeat within
+  (`brain/gateway/wa_service.py`) tracks last heartbeat per node; if no heartbeat within
   `WA_HEARTBEAT_TIMEOUT` (default 120s) it sends one **BOT DEAD / NO HEARTBEAT** alert and stops
   alerting until a heartbeat returns (init/recovery), then re-arms. Env: `WA_HEARTBEAT_TIMEOUT`,
   `WA_HEARTBEAT_NOTIFY_RECOVERY`, `WA_HEARTBEAT_NOTIFY_INIT`. Monitoring only; no EA/preset/model
   change.
+- **Indonesian user-facing messages + daily suggestion (2026-12-27/28):** all user WA/Telegram text
+  is Indonesian. Startup (`--notify-start`) and daily trading suggestion (`--daily-suggestion`) use
+  the `EXAMPLE.txt` format (`PRICE BERJALAN`, `SARAN MARKET <datetime>`, `OPEN BUY/SELL` +
+  `PRICE/SL/TP` or the exact breakout line `Harga terindikasi akan breakout, tidak ada saran open order`,
+  `Arah Trend`, `Area PRZ`, `Indicator & Timeframes`, `Rangkuman Analisa`). Built by
+  `brain/notify/rsi_prz_watch.py` (Python-only RSI PRZ analyzer; default `--lookback 500` previous
+  **closed** candles per TF M15/M30/H1/H4, not months; `--months` fallback only when `--lookback 0`).
+  Python bot RSI advice: SELL at/above 70, BUY at/below 30. No EA/ML/training change.
+- **Unified service (2026-12-28):** `brain/notify/bot_service.py` is the one PC-side script for
+  real-time open/close position alerts (Indonesian, `Pattern/Harmonic/Volume bot open` labels),
+  close evaluation (SL/TP reason, result, `eval`, RR plan/actual, logged to WA **and**
+  `brain/notify/closed_positions.csv`), periodic bot status WA (`STATUS BOT`, `--send-status-now` /
+  `--status-interval`), daily trading suggestion WA (`--daily-suggestion`), and research report
+  upload to the VPS log (`--report-interval`, `--send-report-now`). Run with normal `venv`, never
+  `.venv-lora`:
+  ```powershell
+  .\venv\Scripts\python.exe -m brain.notify.bot_service --channel webhook --notify-start --daily-suggestion --send-status-now --status-interval 3600 --report-interval 3600 --interval 5 --symbol XAUUSD
+  ```
+- **Research report goes to the VPS log, NOT WhatsApp (2026-12-28, gateway v1.2):** research
+  reports (Pattern / Harmonic / Volume summary built by `brain/notify/pattern_report.py`) are
+  uploaded via `POST /report` to `WA_REPORT_LOG` (default `data/research_reports.log`; Docker
+  volume `wa_reports:/data` + `WA_REPORT_LOG=/data/research_reports.log` in
+  `brain/gateway/docker/docker-compose*.yml`, `/data` owned by `appuser` in `Dockerfile`).
+  `GET /report` returns the log as `text/plain` for analysis. Both routes require the same
+  bearer token + IP allow-list as `/notify` and **never call a WhatsApp provider**. URL is derived
+  from `WA_WEBHOOK_URL` by replacing `/notify` with `/report` (override `WA_REPORT_URL` /
+  `--report-url`); token defaults to `WA_WEBHOOK_TOKEN` (`WA_REPORT_TOKEN` / `--report-token`).
+  PC helpers: `brain/notify/report_log.py` and
+  ```powershell
+  .\venv\Scripts\python.exe -m brain.notify.download_research_report --out research_report.log
+  .\venv\Scripts\python.exe -m brain.notify.download_research_report --stdout --tail 80
+  ```
+  The live VPS gateway must be redeployed to v1.2 before `/report` is available (`/health` shows
+  `"version": "1.2"`). Verification: compileall, `dev.check_workflows`, local POST/GET `/report`
+  + 401, CLI byte-identical download, and a `bot_service` mock confirming research never calls
+  `deliver()` all PASS; no EA/preset/model change, hash `52cb3372828cca11` untouched.
 
 ---
 
@@ -541,9 +577,9 @@ so either set Package settings → *Change visibility* → Public, or add `GHCR_
 ├── .gitattributes       # Forces LF for *.sh/*.yml so Windows checkouts cannot break Linux bash
 ├── research/            # ML research pipeline (data, features, labels, train, export, parity, Colab)
 ├── brain/               # Phase E-L1 prompt news scorer: labels, eval harness, Ollama client, prompts
-│   ├── gateway/         # VPS WhatsApp gateway (stdlib HTTP; /notify + /health; token, dedupe, rate limit)
+│   ├── gateway/         # VPS WhatsApp gateway (stdlib HTTP; /notify + /heartbeat + /report + /health; token, dedupe, rate limit)
 │   │   └── whatsapp_js/ # Node + Baileys sidecar: QR-paired session, loopback POST /send (auth/ is gitignored)
-│   └── notify/          # PC-side watcher: positions_get() -> one message per opened position
+│   └── notify/          # PC-side watcher + unified bot_service, RSI PRZ daily suggestion, report_log/download_research_report
 ├── .env.example         # Template for MT5 / HF / WA_* keys (real .env is gitignored)
 ├── PHASEB_QUICKSTART.md # Phase B operator guide (dual layers, unpromoted candidate models)
 ├── PHASEC_QUICKSTART.md # Phase C operator guide (Baseline Guard, opt-in)
@@ -551,6 +587,7 @@ so either set Package settings → *Change visibility* → Public, or add `GHCR_
 ├── PLAN.md              # Dated plan log (Phase D validation, E-0 MinStop, E AI brain, VPS, prompt scorer)
 ├── bot.log              # Runtime rotating log (generated)
 ├── transactions.csv     # Structured event log (generated)
+├── research_report.log  # Downloaded VPS research report log (generated)
 ├── research_colab.zip   # Generated upload bundle for Google Colab
 ├── venv/                # Python virtual environment (do not edit)
 ├── __pycache__/         # Python bytecode cache (generated)
@@ -865,6 +902,14 @@ SL = 10 and TP = 30 price units, magic `123456`. One position at a time per magi
 - `MT5_TERMINAL_PATH` overrides the default terminal path (both `main.py` and the research
   config import it from one place). Quoted Windows paths are repaired if `python-dotenv`
   unescapes `\t` in `\terminal64.exe`.
+- **Notification service (PC -> VPS -> WhatsApp, see Notifications section):** always use
+  `.\venv\Scripts\python.exe` (not `.venv-lora`) and attach to the already-running logged-in
+  terminal (no forced login/hardcoded path). Start the unified service with `--channel webhook
+  --notify-start --daily-suggestion --send-status-now --status-interval 3600 --report-interval
+  3600 --interval 5 --symbol XAUUSD`; research reports go to the VPS log only (`POST /report`),
+  and `.\venv\Scripts\python.exe -m brain.notify.download_research_report --out research_report.log`
+  pulls them for analysis. WhatsApp receives bot status, open/close alerts and the daily
+  trading suggestion.
 - Download history with `.\\venv\\Scripts\\python.exe -m research.data --download --years 2`.
   W1 automatically uses a 6-year window because the 240-bar warmup needs ~250 weekly bars.
 - All strategy parameters (timeframes, thresholds, RSI/SAR settings, magic, window, trading
@@ -950,8 +995,14 @@ SL = 10 and TP = 30 price units, magic `123456`. One position at a time per magi
 - Log every significant state transition with `self.logger.log(...)` using the established
   event names so `transactions.csv` stays parseable.
 - Do not commit credentials; they are read from environment variables only.
-- Treat `bot.log`, `transactions.csv`, `venv/`, `__pycache__/`, `research/data/`,
-  `research/models/` and `research_colab.zip` as generated artifacts.
+- Treat `bot.log`, `transactions.csv`, `research_report.log`, `brain/notify/closed_positions.csv`,
+  `venv/`, `__pycache__/`, `research/data/`, `research/models/` and `research_colab.zip` as
+  generated artifacts.
+- **User-facing notifications are Indonesian and limited to bot status, open/close alerts and
+  the daily trading suggestion.** Research reports must go to the VPS `/report` log only
+  (`brain/notify/report_log.py`), never to WhatsApp/Telegram; pull them with
+  `python -m brain.notify.download_research_report` for analysis. Use `.\venv\Scripts\python.exe`,
+  never `.venv-lora` (LoRA training only).
 - **Live trading is ON by default** in both `main.py` (`ENABLE_TRADING = True`) and
   `PatternBot.mq5` (`LiveTrading = true`). The Strategy Tester always simulates orders;
   use a demo account for the live forward test.

@@ -11,6 +11,7 @@ same edit. Never overwrite earlier entries — append only.
 
 | Date / time | Change | File(s) touched | Result / status |
 |---|---|---|---|
+| 2026-12-28 | **Watcher startup ringkasan trading + notifikasi WA/Telegram Indonesia + RSI PRZ harian**: startup watcher (`--notify-start`) kini kirim ringkasan saran market (H1+RVOL, continue/breakout + saran open price) segera saat mulai; notifikasi WA/Telegram utama di-Indonesiakan; `rsi_prz_watch` tambah `--daily` untuk kirim saran 1x/hari saat loop | `brain/notify/open_orders.py`, `brain/notify/rsi_prz_watch.py`, `brain/notify/pattern_report.py`, `brain/gateway/wa_service.py`, `changelog.md` | **CODE OK (local)** - py_compile PASS; `open_orders --selftest` PASS (label bot open tetap); `pattern_report --dry-run` PASS; baseline/model/EA/preset tidak diubah (`52cb3372828cca11` tetap) |
 | 2026-12-25 | **Python bot RSI thresholds changed**: SELL advice at/above 70, BUY advice at/below 30 (was 80/20, strict &gt;/&lt;) | `main.py`, `Indicators.py`, `changelog.md` | **CODE OK** - py_compile PASS; `RSI().signal(30/70)` returns BUY/SELL; MQL5 EA/PatternBot untouched |
 | 2026-12-24 | **Every transaction labelled `Pattern bot open` / `Harmonic bot open` / `Volume bot open`**: shared label map by magic; watcher now watches Pattern + Harmonic magics, all three WhatsApp report messages and the gateway order formatter use the exact labels; VolumeBotResearch.csv added to reports; Harmonic/Volume research EA CSVs append a `bot` column | `brain/notify/bot_labels.py` (new), `brain/notify/open_orders.py`, `brain/notify/pattern_report.py`, `brain/gateway/messages.py`, `MQL5/Experts/HarmonicBotResearch.mq5/.ex5`, `MQL5/Experts/VolumeBotResearch.mq5/.ex5`, `changelog.md` | **CODE OK / PUSHED `c73d161`** - py_compile PASS, watcher `--selftest` shows all 3 labels, report `--dry-run` shows all 3 sections, both EAs compile 0/0; frozen PatternBot / `52cb3372828cca11` untouched; Harmonic/Volume remain research-only (no promotion, no live deployment) |
 | 2026-12-19 | **Watcher auto-start + VPS dead-bot heartbeat watchdog**: added Windows startup scripts (`start_watcher.ps1/.cmd`, `register_startup_task.ps1`, `watcher.env.example.ps1`) and a VPS gateway heartbeat watchdog (`POST /heartbeat`, `/status`, timeout alert once then pause until recovery) plus watcher `--heartbeat*` options | `brain/notify/start_watcher.ps1` (new), `brain/notify/start_watcher.cmd` (new), `brain/notify/register_startup_task.ps1` (new), `brain/notify/watcher.env.example.ps1` (new), `brain/notify/open_orders.py`, `brain/gateway/wa_service.py`, `brain/gateway/README.md`, `brain/gateway/docker/wa.env.example`, `.gitignore`, `changelog.md` | **CODE OK (local, not committed)** - py_compile PASS; watcher selftest unchanged; gateway heartbeat smoke test PASS (dead alert sent once, watchdog paused until recovery heartbeat, then re-armed); no EA/preset/model change (`52cb3372828cca11` untouched) |
@@ -3803,3 +3804,32 @@ prints all 3 messages with all 3 bot sections; both EAs compile **0 errors / 0 w
 |---|---|---|
 | RSI sell/buy thresholds 70/30 inclusive | `Indicators.py`, `main.py` | py_compile PASS, signal check PASS |
 | MQL5 EA / model / presets | (none) | untouched |
+
+## 2026-12-28 - Watcher startup summary + Indonesian WA/Telegram notifications + daily RSI PRZ
+
+**User request:**
+- "i wanted in every bot startup i wanted to immedietely have summary where like trading suggestion, etc."
+- "and also i wanted to transalte all chat to user notification by wa or telegram in indonesia"
+- "make sure the suggestion messege is happen daily on loop"
+
+**What changed (Python-only):**
+- `brain/notify/open_orders.py`: startup WA message (`--notify-start`) now includes `RINGKASAN TRADING (analisis saja)` built from RSI PRZ + RVOL (H1 main, M15/M30/H1/H4 context) with continue/breakout suggestion and suggested open price; startup/position message labels translated to Indonesian (`BOT MULAI`, `buka/tiket/alasan/waktu`). Bot-open labels remain canonical (`Pattern/Harmonic/Volume bot open`).
+- `brain/notify/rsi_prz_watch.py`: added `--daily` (send suggestion once per UTC day during loop, immediate on first run; new PRZ alerts can still trigger sends). User-facing WA text translated to Indonesian (`ANALISIS RSI PRZ`, `Jendela belajar`, `SIAGA`, `Rute PC->VPS->WA`).
+- `brain/notify/pattern_report.py`: main WA report headers/notes translated to Indonesian.
+- `brain/gateway/wa_service.py`: dead-bot/heartbeat watchdog WA messages translated to Indonesian.
+
+**Scope / safety:** no MQL5 EA, preset, model, or training change. Frozen baseline hash `52cb3372828cca11` untouched. No live deployment. `Harga terindikasi akan breakout, tidak ada saran open order` remains exact.
+
+**Verification:**
+- `python -m py_compile brain/notify/open_orders.py brain/notify/rsi_prz_watch.py brain/notify/pattern_report.py brain/gateway/wa_service.py brain/gateway/messages.py` PASS.
+- `python -m brain.notify.open_orders --selftest` PASS.
+- `python -m brain.notify.pattern_report --dry-run --only open` PASS.
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Startup WA trading summary on watcher init | `brain/notify/open_orders.py` | OK (selftest pass) |
+| Daily RSI PRZ suggestion on loop | `brain/notify/rsi_prz_watch.py` | OK (`--daily`, py_compile pass) |
+| Indonesian WA/Telegram notification text | `open_orders.py`, `rsi_prz_watch.py`, `pattern_report.py`, `wa_service.py` | OK (dry-run/selftest pass) |
+| EA/model/preset | (none) | untouched (`52cb3372828cca11`) |

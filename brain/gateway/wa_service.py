@@ -188,15 +188,15 @@ def format_heartbeat_message(payload: dict, result: dict) -> str:
     host = payload.get("host") or payload.get("hostname") or "-"
     when = datetime.now(timezone.utc).strftime("%Y.%m.%d %H:%M:%S UTC")
     if event == "recovered":
-        title = "PatternBot BOT BACK ONLINE"
-        body = "PC heartbeat received again. Watchdog re-armed."
+        title = "PatternBot BOT KEMBALI ONLINE"
+        body = "Heartbeat PC diterima lagi. Watchdog aktif kembali."
     else:
         title = "PatternBot BOT ONLINE"
-        body = "PC heartbeat received during initialization."
+        body = "Heartbeat PC diterima saat inisialisasi."
     lines = [
         title,
         f"node     {node}",
-        f"account  {account}",
+        f"akun     {account}",
         f"mode     {mode}",
         f"host     {host}",
         f"status   {status}",
@@ -215,13 +215,13 @@ def format_dead_message(item: dict) -> str:
     age = int(item.get("age", 0))
     when = datetime.now(timezone.utc).strftime("%Y.%m.%d %H:%M:%S UTC")
     return "\n".join([
-        "PatternBot BOT DEAD / NO HEARTBEAT",
-        f"node     {node}",
-        f"account  {account}",
-        f"mode     {mode}",
-        f"host     {host}",
-        f"last_seen {age}s ago",
-        "Watchdog alert paused until the PC sends a heartbeat again (watcher init/startup).",
+        "PatternBot BOT MATI / TIDAK ADA HEARTBEAT",
+        f"node       {node}",
+        f"akun       {account}",
+        f"mode       {mode}",
+        f"host       {host}",
+        f"terakhir terlihat {age} detik lalu",
+        "Peringatan watchdog dijeda sampai PC mengirim heartbeat lagi (watcher mulai/startup).",
         when,
     ])
 

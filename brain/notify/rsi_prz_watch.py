@@ -169,11 +169,11 @@ def _fmt_stats(s: TouchStats | None) -> list[str]:
 
 def build_message(symbol: str, results: list[dict], alerts: list[str], price: float = 0.0) -> str:
     lines = [
-        "RSI PRZ ANALYSIS",
-        f"Symbol: {symbol}",
+        "ANALISIS RSI PRZ",
+        f"Simbol: {symbol}",
         "TF: M15/M30/H1/H4 RSI(14) 30/70",
-        "Learn window: previous candles (4-8 months default)",
-        "Analysis only (no order)",
+        "Jendela belajar: candle sebelumnya (default 4-8 bulan)",
+        "Hanya analisis (bukan order)",
         "",
     ]
     # market suggestion (continue vs breakout supported by volume)
@@ -181,7 +181,7 @@ def build_message(symbol: str, results: list[dict], alerts: list[str], price: fl
     lines.append("")
 
     if alerts:
-        lines.append("STANDBY (harga sentuh PRZ):")
+        lines.append("SIAGA (harga sentuh PRZ):")
         for a in alerts[:8]:
             lines.append(f"- {a}")
         lines.append("")
@@ -204,7 +204,7 @@ def build_message(symbol: str, results: list[dict], alerts: list[str], price: fl
         else:
             lines.append("  OB>=70: -")
     lines.append("")
-    lines.append("Route: PC->VPS->WA")
+    lines.append("Rute: PC->VPS->WA")
     return "\n".join(lines).strip()
 
 
@@ -342,6 +342,7 @@ def main(argv=None) -> int:
     ap.add_argument("--loop", action="store_true")
     ap.add_argument("--interval", type=int, default=60, help="seconds between checks in --loop")
     ap.add_argument("--alert-only", action="store_true", help="send WA only when standby alert triggers")
+    ap.add_argument("--daily", action="store_true", help="in --loop, send suggestion summary once per day (immediate on start)")
     args = ap.parse_args(argv)
 
     if not mt5.initialize():
@@ -387,14 +388,26 @@ def main(argv=None) -> int:
                 for k in sorted(sent)[:1000]:
                     sent.pop(k, None)
             msg = build_message(args.symbol, results, new_alerts, price=price)
-            msg = msg.replace("Learn window: previous candles (4-8 months default)",
-                              f"Learn window: last {args.months} months" + (" (bar override)" if args.lookback>0 else ""))
+            msg = msg.replace("Jendela belajar: candle sebelumnya (default 4-8 bulan)",
+                              f"Jendela belajar: {args.months} bulan terakhir" + (" (override bar)" if args.lookback>0 else ""))
             print(msg)
-            should_send = (not args.alert_only) or bool(new_alerts)
+
+            # daily mode: send suggestion once per UTC day (immediate on first run)
+            daily_key = f"daily|{day}|{args.symbol}"
+            daily_due = bool(getattr(args, "daily", False)) and (daily_key not in sent)
+            if getattr(args, "daily", False):
+                should_send = daily_due or bool(new_alerts)
+            else:
+                should_send = (not args.alert_only) or bool(new_alerts)
+
             if args.dry_run or not should_send:
+                if daily_due and args.dry_run:
+                    pass
                 return 0
             try:
                 send_report(msg, args)
+                if daily_due:
+                    sent[daily_key] = int(time.time())
                 save_state(state)
                 print(f"[sent via {args.channel}]")
             except SendError as e:

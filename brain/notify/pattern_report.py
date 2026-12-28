@@ -354,10 +354,10 @@ def _fmt_row_line(r: dict) -> str:
 def build_open_order_report(ea: dict, p: dict | None = None, vol: dict | None = None) -> str:
     """One report with every transaction prefixed by '<Bot> bot open'."""
     lines = [
-        "OPEN ORDER / SIGNAL REPORT",
+        "LAPORAN OPEN ORDER / SINYAL",
         f"{LBL_PATTERN} | {LBL_HARMONIC} | {LBL_VOLUME}",
-        "PatternBot demo baseline",
-        "Harmonic/Volume research only",
+        "PatternBot baseline demo",
+        "Harmonic/Volume hanya riset",
         "",
     ]
 
@@ -417,7 +417,7 @@ def build_open_order_report(ea: dict, p: dict | None = None, vol: dict | None = 
         lines.append(f"{LBL_VOLUME}")
         lines.append(f"log: {Path(vol['file']).name}")
         lines.append(f"rows={vstats['n']} actionable={len(vstats['actionable'])}")
-        lines.append("(analysis only, no orders)")
+        lines.append("(hanya analisis, tanpa order)")
         actionable = vstats["actionable"][-5:]
         if actionable:
             for r in actionable:
@@ -427,17 +427,17 @@ def build_open_order_report(ea: dict, p: dict | None = None, vol: dict | None = 
             last = vstats["last"]
             lines.append("- " + LBL_VOLUME)
             lines.append("  " + _fmt_volume_line(last))
-            lines.append("  (latest closed-candle analysis; no actionable bias yet)")
+            lines.append("  (analisis candle close terakhir; belum ada bias aksi)")
     lines.append("")
-    lines.append("Route: PC -> VPS -> WhatsApp")
+    lines.append("Rute: PC -> VPS -> WhatsApp")
     return "\n".join(lines)
 
 
 def build_probability_report(h: dict, p: dict, ea: dict, vol: dict | None = None) -> str:
     lines = []
-    lines.append("PROBABILITY / PATTERN REPORT")
+    lines.append("LAPORAN PROBABILITAS / POLA")
     lines.append(f"{LBL_PATTERN} | {LBL_HARMONIC} | {LBL_VOLUME}")
-    lines.append("(Harmonic/Volume research only)")
+    lines.append("(Harmonic/Volume hanya riset)")
     lines.append("")
 
     b = PATTERNBOT_BASELINE
@@ -510,7 +510,7 @@ def build_probability_report(h: dict, p: dict, ea: dict, vol: dict | None = None
         lines.append("Analysis only (no orders); thresholds are starting points, not validated.")
 
     lines.append("")
-    lines.append("Route: PC -> VPS -> WhatsApp")
+    lines.append("Rute: PC -> VPS -> WhatsApp")
     return "\n".join(lines)
 
 
@@ -524,12 +524,12 @@ def _pct_bool(rows: list[dict], key: str) -> float | None:
 
 def build_indicator_match_report(ea: dict, vol: dict | None = None) -> str:
     lines = []
-    lines.append("INDICATOR MATCH % REPORT")
+    lines.append("LAPORAN KESESUAIAN INDIKATOR %")
     lines.append(f"{LBL_PATTERN} | {LBL_HARMONIC} | {LBL_VOLUME}")
-    lines.append("(Harmonic/Volume research only)")
+    lines.append("(Harmonic/Volume hanya riset)")
     lines.append("")
-    lines.append("Trend basis: structure (HH/HL=UP, LH/LL=DOWN, else RANGE)")
-    lines.append("Indicators: trend + harmonic score + volume spike + candle confirmation")
+    lines.append("Dasar tren: struktur (HH/HL=UP, LH/LL=DOWN, selain itu RANGE)")
+    lines.append("Indikator: tren + skor harmonic + lonjakan volume + konfirmasi candle")
     lines.append("")
     if not ea.get("ok"):
         lines.append(f"EA log: {ea.get('reason','n/a')}")
@@ -592,9 +592,9 @@ def build_indicator_match_report(ea: dict, vol: dict | None = None) -> str:
         lines.append("(tick-volume proxy)")
 
     lines.append("")
-    lines.append("Note: XAUUSD tick volume proxy.")
-    lines.append("Research only, not validated.")
-    lines.append("Route: PC -> VPS -> WhatsApp")
+    lines.append("Catatan: proxy tick volume XAUUSD.")
+    lines.append("Hanya riset, belum tervalidasi.")
+    lines.append("Rute: PC -> VPS -> WhatsApp")
     return "\n".join(lines)
 
 def send_report(text: str, args) -> None:

@@ -296,7 +296,7 @@ def format_message(pos, reason: str = "", account: int | None = None,
     if account:
         lines[0] += f" | {account}"
     lines.append(f"{pos.symbol}  {side}  {lot:.2f}")
-    lines.append(f"open  {open_px:.{digits}f}")
+    lines.append(f"buka  {open_px:.{digits}f}")
     if sl > 0:
         lines.append(f"SL    {sl:.{digits}f}   ({abs(open_px - sl):.{digits}f})")
     else:
@@ -305,7 +305,7 @@ def format_message(pos, reason: str = "", account: int | None = None,
         lines.append(f"TP    {tp:.{digits}f}   ({abs(tp - open_px):.{digits}f})")
     else:
         lines.append("TP    -")
-    head = f"ticket {pos.ticket} | {layer}"
+    head = f"tiket {pos.ticket} | {layer}"
     if sl > 0 and tp > 0:
         risk = abs(open_px - sl)
         reward = abs(tp - open_px)
@@ -313,9 +313,40 @@ def format_message(pos, reason: str = "", account: int | None = None,
             head += f" | R:R 1:{reward / risk:.2f}"
     lines.append(head)
     if reason:
-        lines.append(f"reason: {reason}")
-    lines.append(when)
+        lines.append(f"alasan: {reason}")
+    lines.append(f"waktu {when}")
     return "\n".join(lines)
+
+
+def _startup_trading_summary(symbol: str = "XAUUSD") -> list[str]:
+    # Best-effort RSI/volume trading suggestion for startup message.
+    try:
+        from brain.notify.rsi_prz_watch import compute_tf, market_suggestion, TF_MAP
+    except Exception:
+        return ["Saran trading: (tidak tersedia)"]
+    try:
+        import MetaTrader5 as _mt5
+        tick = _mt5.symbol_info_tick(symbol)
+        if tick is None:
+            return [f"Saran trading: {symbol} tidak ada tick"]
+        price = float(tick.bid)
+        results = []
+        for name in ("M15", "M30", "H1", "H4"):
+            tf = TF_MAP.get(name)
+            if tf is None:
+                continue
+            per_day = {"M15": 96, "M30": 48, "H1": 24, "H4": 6}.get(name, 24)
+            lookback = 6 * 22 * per_day
+            results.append(compute_tf(symbol, name, tf, lookback, 14, 30.0, 70.0))
+        lines = market_suggestion(results, price)
+        out = ["", "RINGKASAN TRADING (analisis saja):"]
+        for ln in lines:
+            if ln.startswith("Catatan:"):
+                continue
+            out.append(ln)
+        return out
+    except Exception as exc:
+        return ["", f"Saran trading: error ({exc})"]
 
 
 def format_startup_message(info, args) -> str:
@@ -329,28 +360,30 @@ def format_startup_message(info, args) -> str:
     balance = getattr(info, "balance", None)
     equity = getattr(info, "equity", None)
 
-    lines = ["Pattern / Harmonic / Volume bot open | WATCHER START"]
+    lines = ["Pattern / Harmonic / Volume bot open | BOT MULAI"]
     if args.account_label:
         lines[0] += f" | {args.account_label}"
     acct = str(login)
     if server:
         acct += f" ({server})"
-    lines.append(f"account  {acct}")
+    lines.append(f"akun     {acct}")
     if name:
-        lines.append(f"name     {name}")
+        lines.append(f"nama     {name}")
     if company:
         lines.append(f"broker   {company}")
     if balance is not None and equity is not None:
         money = f"{float(balance):.2f}"
         if currency:
             money += f" {currency}"
-        lines.append(f"balance  {money}  equity {float(equity):.2f}")
+        lines.append(f"saldo    {money}  ekuitas {float(equity):.2f}")
     if args.mode:
         lines.append(f"mode     {args.mode}")
-    lines.append(f"magics   {','.join(str(m) for m in args.magics)}")
+    lines.append(f"magic    {','.join(str(m) for m in args.magics)}")
     lines.append(f"log      {args.log}")
     lines.append(f"channel  {args.channel}")
     lines.append(when)
+    symbol = getattr(args, "symbol", None) or os.environ.get("MT5_SYMBOL", "XAUUSD")
+    lines.extend(_startup_trading_summary(symbol))
     return "\n".join(lines)
 
 

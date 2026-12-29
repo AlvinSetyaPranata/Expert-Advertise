@@ -475,8 +475,10 @@ VOID runs) and never fires in the Strategy Tester. So notifications live entirel
   `PRICE/SL/TP` or the exact breakout line `Harga terindikasi akan breakout, tidak ada saran open order`,
   `Arah Trend`, `Area PRZ`, `Indicator & Timeframes`, `Rangkuman Analisa`). The suggestion is sent
   standalone with `Pattern Bot` as line 1; do not prepend watcher/account status above it. Built by
-  `brain/notify/rsi_prz_watch.py` (Python-only RSI PRZ analyzer; default `--lookback 500` previous
-  **closed** candles per TF M15/M30/H1/H4, not months; `--months` fallback only when `--lookback 0`).
+  `brain/notify/rsi_prz_watch.py` (Python-only RSI PRZ analyzer; the learning window is **50 previous
+  closed candles per TF** M15/M30/H1/H4. This is the default for `--lookback` and the daily/startup
+  suggestion paths; `--months` is used only when `--lookback 0`). The separate RSI alert uses its
+  own 100 closed candles to warm up RSI(14), independent of this PRZ learning window.
   Classic R1/R2/R3/PIVOT/S1/S2/S3 use the last closed D1 OHLC candle fetched directly with
   `mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_D1, 1, 1)`; formulas use H/L/C (O is retained for
   traceability, not used by classic pivots). Do not manually search prices for these levels.
@@ -488,11 +490,17 @@ VOID runs) and never fires in the Strategy Tester. So notifications live entirel
   real-time open/close position alerts (Indonesian, `Pattern/Harmonic/Volume bot open` labels),
   close evaluation (SL/TP reason, result, `eval`, RR plan/actual, logged to WA **and**
   `brain/notify/closed_positions.csv`), periodic bot status WA (`STATUS BOT`, `--send-status-now` /
-  `--status-interval`), daily trading suggestion WA (`--daily-suggestion`), and research report
-  upload to the VPS log (`--report-interval`, `--send-report-now`). Run with normal `venv`, never
+  `--status-interval`), daily trading suggestion WA (`--daily-suggestion`), separate RSI signal
+  alerts (`--rsi-alerts`), and research report upload to the VPS log (`--report-interval`,
+  `--send-report-now`). RSI alerts use RSI(14) on the last closed MT5 candles. Hard extremes are
+  `<=30` / `>=70`; the 3-point approach bands also trigger at `<=33` / `>=67`. Each signal is its
+  own message in the `SIGNAL_RSI.txt` format, with Indonesian analysis distinguishing oversold,
+  approaching oversold, overbought, and approaching overbought. It sends once on entry and again
+  only after leaving the warning zone and re-entering (or switching sides). M10 is displayed to
+  match the template but does not trigger an alert. Run with normal `venv`, never
   `.venv-lora`:
   ```powershell
-  .\venv\Scripts\python.exe -m brain.notify.bot_service --channel webhook --notify-start --daily-suggestion --send-status-now --status-interval 3600 --report-interval 3600 --interval 5 --symbol XAUUSD
+  .\venv\Scripts\python.exe -m brain.notify.bot_service --channel webhook --notify-start --daily-suggestion --rsi-alerts --send-status-now --status-interval 3600 --report-interval 3600 --interval 5 --symbol XAUUSD
   ```
 - **Research report goes to the VPS log, NOT WhatsApp (2026-12-28, gateway v1.2):** research
   reports (Pattern / Harmonic / Volume summary built by `brain/notify/pattern_report.py`) are
@@ -1025,6 +1033,10 @@ SL = 10 and TP = 30 price units, magic `123456`. One position at a time per magi
 - Strategy-layer changes in `PatternBot.mq5` (modes, presets, swap/cost filters, pending
   sniping orders, position management) do not affect feature parity; recompile the EA and
   re-run `research.parity` only when feature/vote logic changes.
+- **Keep `AGENTS.md` current with every code or configuration change.** Update the relevant
+  handoff/status instructions in the same edit, and record the change in `changelog.md` with a
+  Change summary table and an updated master Change matrix. If a change has no lasting impact on
+  project instructions or status, state that in its changelog entry.
 - Record every log review in `changelog.md` (project root): timestamp, source log path,
   run parameters, findings, and any action taken. Append a new section rather than
   overwriting earlier entries. **Every change must also include a Change summary table**

@@ -11,6 +11,11 @@ same edit. Never overwrite earlier entries — append only.
 
 | Date / time | Change | File(s) touched | Result / status |
 |---|---|---|---|
+| 2026-12-29 | **AGENTS.md learning-window handoff clarified**: state 50 previous closed candles for PRZ/daily/startup paths and distinguish RSI alert warm-up history | `AGENTS.md`, `changelog.md` | **DOC UPDATED** - explicit 50-candle scope; RSI signal remains independent |
+| 2026-12-29 | **RSI PRZ learning window reduced to 50 candles**: changed CLI, unified-service, and startup suggestion defaults from 500 to 50 previous closed candles per timeframe | `brain/notify/rsi_prz_watch.py`, `brain/notify/bot_service.py`, `brain/notify/open_orders.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - RSI threshold alerts retain their separate RSI(14) warm-up history; no tests run |
+| 2026-12-29 | **RSI signal adds approach-zone analysis**: include RSI <=33 / >=67 3-point warning bands around 30/70 and explain oversold/overbought vs approaching levels in the signal message | `brain/notify/bot_service.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - e.g. RSI 23 = oversold, RSI 67 = approaching overbought; dedupes across each warning zone; no tests run |
+| 2026-12-29 | **Separate RSI threshold signal chat added**: `--rsi-alerts` checks closed MT5 candles, triggers at `>=70` / `<=30` on M1/M5/M15/M30/H1, and sends a standalone SIGNAL_RSI-format message with persisted dedupe | `brain/notify/bot_service.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - separate from daily suggestion; M10 shown per template but is not a trigger TF; no tests run |
+| 2026-12-28 | **AGENTS.md maintenance rule added**: keep project handoff/status instructions current with every code/config change and record each change in the changelog | `AGENTS.md`, `changelog.md` | **DOC UPDATED** - future changes must update AGENTS.md and changelog together |
 | 2026-12-28 | **Trading suggestion defaults to 1:1 risk:reward**: keep the selected SL and calculate TP at equal distance from entry; document the default | `brain/notify/rsi_prz_watch.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - applies to non-breakout suggestions; EA execution settings unchanged; no test run |
 | 2026-12-28 | **AGENTS.md updated for pivot/message/downloader behavior**: classic pivots source MT5 closed D1 OHLC, startup suggestion begins with `Pattern Bot`, downloader aliases/token/atomic save documented | `AGENTS.md`, `changelog.md` | **DOC UPDATED** - current notification behavior and commands recorded |
 | 2026-12-28 | **Research log downloader hardened**: added documented flag aliases, required bearer token, timeout validation, and atomic local save | `brain/notify/download_research_report.py`, `brain/notify/report_log.py`, `brain/gateway/README.md`, `changelog.md` | **CODE UPDATED** - complete GET response replaces local file atomically; no test run |
@@ -3928,6 +3933,77 @@ output behavior, and atomic save are documented.
 | Change | File(s) | Result |
 |---|---|---|
 | Document the current classic pivot source/formulas, standalone suggestion header, and downloader usage/requirements | `AGENTS.md` | Updated to match current code |
+
+## 2026-12-28 - AGENTS.md maintenance rule
+
+Added a standing instruction to update the project handoff/status instructions in `AGENTS.md`
+with every code or configuration change, and to record each change in the changelog master matrix
+and summary table in the same edit.
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Require synchronized AGENTS.md and changelog updates for future code/config changes | `AGENTS.md` | Rule documented |
+
+## 2026-12-29 - Separate RSI threshold signal notifications
+
+Added optional `--rsi-alerts` to `brain.notify.bot_service`, separate from the daily suggestion.
+It reads RSI(14) from MT5's last closed candles and triggers on M1, M5, M15, M30, or H1 at RSI
+`>=70` / `<=30`. The standalone message follows `SIGNAL_RSI.txt`, including the M10 display row;
+M10 is informational only and does not trigger. Per-timeframe active threshold state is persisted
+in the existing bot service state so polling does not resend an alert until the RSI leaves and
+re-enters an extreme (or switches sides). Enabled with `--rsi-alerts`.
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Add closed-candle RSI(14) signal scan, template formatter, entry-based dedupe, and separate delivery option | `brain/notify/bot_service.py` | Code updated; independent of `--daily-suggestion`; not tested |
+| Document triggers, M10 display-only behavior, and service command | `AGENTS.md` | Updated |
+
+## 2026-12-29 - RSI approach-zone analysis
+
+Expanded the standalone RSI alert zone by three RSI points on the approach side of each hard
+threshold: values `<=33` include oversold `<=30` plus approaching oversold, and values `>=67`
+include overbought `>=70` plus approaching overbought. The RSI signal message now adds Indonesian
+analysis for each timeframe in a warning zone. Dedupe tracks the whole low/high warning zone, so
+the service does not send again on every polling cycle or when a value moves between the approach
+band and the hard extreme. RSI 23 is labeled oversold; RSI 67 is labeled approaching overbought.
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Add a 3-point RSI approach band and descriptive analysis to signal messages | `brain/notify/bot_service.py` | Code updated; hard levels 30/70 preserved; no tests run |
+| Document bands and analysis | `AGENTS.md` | Updated to match code |
+
+## 2026-12-29 - RSI PRZ learning window set to 50 candles
+
+Reduced the RSI PRZ analyzer's default lookback from 500 to 50 previous closed candles per
+timeframe. This applies to `rsi_prz_watch.py` CLI runs, the unified service's daily suggestion,
+and the startup suggestion. Explicit `--lookback` values and the `--months` fallback when
+`--lookback 0` are unchanged. The standalone RSI threshold signal still fetches its own closed
+candle history for RSI(14) calculation; it is not controlled by the PRZ learning lookback.
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Set RSI PRZ default lookback to 50 closed candles per timeframe across CLI, daily, and startup paths | `brain/notify/rsi_prz_watch.py`, `brain/notify/bot_service.py`, `brain/notify/open_orders.py` | Code updated; RSI signal warm-up history unchanged; no tests run |
+| Update handoff instructions | `AGENTS.md` | Default now documented as 50 |
+
+## 2026-12-29 - AGENTS.md learning-window clarification
+
+Clarified that the 50-candle window applies to the RSI PRZ analyzer and daily/startup suggestion
+paths, and that the standalone RSI signal independently fetches 100 closed candles to warm up
+RSI(14).
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Clarify 50-candle PRZ window scope and separate RSI signal warm-up history | `AGENTS.md` | Handoff matches current code |
 
 ## 2026-12-28 - Suggestion risk:reward default set to 1:1
 

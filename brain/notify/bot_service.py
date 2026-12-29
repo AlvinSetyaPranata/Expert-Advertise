@@ -4,16 +4,18 @@ Unified bot notification service (PC -> VPS gateway -> WA/Telegram).
 Combines:
 - Real-time open/close position notifications (Pattern/Harmonic magics)
 - Daily trading suggestion (RSI PRZ + volume)
+- Separate RSI threshold alerts on closed M1/M5/M15/M30/H1 candles
 - Periodic bot status (WhatsApp) + daily trading suggestion (WhatsApp)
 - Periodic research report saved to the VPS log (never sent to WhatsApp)
 
 Run:
-  .\venv\Scripts\python.exe -m brain.notify.bot_service --channel webhook --notify-start --daily-suggestion --send-status-now --status-interval 3600 --report-interval 3600
+  .\venv\Scripts\python.exe -m brain.notify.bot_service --channel webhook --notify-start --daily-suggestion --rsi-alerts --send-status-now --status-interval 3600 --report-interval 3600
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import sys
 import time
@@ -39,11 +41,24 @@ from brain.notify.open_orders import (
     bot_open_label, _side, _layer, _utc_naive,
 )
 from brain.notify.rsi_prz_watch import (
-    compute_tf, build_message as build_prz_message, fetch_classic_pivots, TF_MAP,
+    compute_tf, build_message as build_prz_message, fetch_classic_pivots, TF_MAP, rsi_wilder,
 )
 from brain.notify.report_log import upload_report, report_url
 
 SERVICE_STATE = ROOT / "brain" / "notify" / "bot_service_state.json"
+RSI_SIGNAL_TFS = {
+    "M1": mt5.TIMEFRAME_M1,
+    "M5": mt5.TIMEFRAME_M5,
+    "M10": mt5.TIMEFRAME_M10,
+    "M15": mt5.TIMEFRAME_M15,
+    "M30": mt5.TIMEFRAME_M30,
+    "H1": mt5.TIMEFRAME_H1,
+}
+RSI_SIGNAL_TRIGGER_TFS = ("M1", "M5", "M15", "M30", "H1")
+RSI_SIGNAL_PERIOD = 14
+RSI_SIGNAL_LOW = 30.0
+RSI_SIGNAL_HIGH = 70.0
+RSI_SIGNAL_NEAR_POINTS = 3.0
 
 
 def load_service_state(path: Path) -> dict:
@@ -65,7 +80,7 @@ def bars_for_months(tf_name: str, months: int) -> int:
     return max(200, months * 22 * per_day)
 
 
-def build_suggestion_message(symbol: str, months: int = 6, lookback: int = 500) -> str:
+def build_suggestion_message(symbol: str, months: int = 6, lookback: int = 50) -> str:
     tick = mt5.symbol_info_tick(symbol)
     if tick is None:
         return f"Pattern Bot\n{symbol}\nPRICE BERJALAN: -\n\nData tick tidak tersedia."
@@ -79,6 +94,83 @@ def build_suggestion_message(symbol: str, months: int = 6, lookback: int = 500) 
         results.append(compute_tf(symbol, name, tf, lb, 14, 30.0, 70.0))
     pivots = fetch_classic_pivots(symbol)
     return build_prz_message(symbol, results, [], price=price, pivots=pivots)
+
+
+def fetch_rsi_signal_values(symbol: str) -> dict[str, float | None]:
+    """Get RSI(14) from the last closed MT5 candle for each signal timeframe."""
+    out = {}
+    for name, timeframe in RSI_SIGNAL_TFS.items():
+        try:
+            # start_pos=1 begins at the last closed candle; no forming candle is used.
+            rates = mt5.copy_rates_from_pos(symbol, timeframe, 1, 100)
+            if rates is None or len(rates) <= RSI_SIGNAL_PERIOD:
+                out[name] = None
+                continue
+            closes = [float(row["close"]) for row in rates]
+            values = rsi_wilder(closes, RSI_SIGNAL_PERIOD)
+            value = float(values[-1])
+            out[name] = value if math.isfinite(value) else None
+        except Exception:
+            out[name] = None
+    return out
+
+
+def format_rsi_signal_message(symbol: str, values: dict[str, float | None]) -> str:
+    lines = ["NOTIFIKASI SINYAL RSI", "", symbol, ""]
+    for name in RSI_SIGNAL_TFS:
+        value = values.get(name)
+        value_text = "-" if value is None else f"{value:.1f}%"
+        lines.append(f"{name} => {value_text}")
+    lines += ["", "ANALISIS:"]
+    analyses = []
+    for name in RSI_SIGNAL_TRIGGER_TFS:
+        value = values.get(name)
+        if value is None:
+            continue
+        if value <= RSI_SIGNAL_LOW:
+            analyses.append(f"{name}: RSI {value:.1f} - oversold (<=30); berpotensi jenuh jual, tunggu konfirmasi bullish.")
+        elif value <= RSI_SIGNAL_LOW + RSI_SIGNAL_NEAR_POINTS:
+            analyses.append(f"{name}: RSI {value:.1f} - mendekati oversold (30-33); pantau, belum melewati level 30.")
+        elif value >= RSI_SIGNAL_HIGH:
+            analyses.append(f"{name}: RSI {value:.1f} - overbought (>=70); berpotensi jenuh beli, tunggu konfirmasi bearish.")
+        elif value >= RSI_SIGNAL_HIGH - RSI_SIGNAL_NEAR_POINTS:
+            analyses.append(f"{name}: RSI {value:.1f} - mendekati overbought (67-70); pantau, belum melewati level 70.")
+    if analyses:
+        lines.extend(f"- {analysis}" for analysis in analyses)
+    else:
+        lines.append("- Tidak ada timeframe yang sedang berada di zona sinyal.")
+    return "\n".join(lines)
+
+
+def send_rsi_signal_if_needed(args, state: dict) -> bool:
+    """Send one separate signal when RSI enters an extreme or its 3-point approach band."""
+    values = fetch_rsi_signal_values(args.symbol)
+    previous = dict(state.get("rsi_active", {}))
+    current = dict(previous)
+
+    for name, value in values.items():
+        if name not in RSI_SIGNAL_TRIGGER_TFS:
+            continue
+        if value is None:
+            continue  # retain previous state if MT5 has no data for this timeframe
+        if value <= RSI_SIGNAL_LOW + RSI_SIGNAL_NEAR_POINTS:
+            current[name] = "LOW_ZONE"
+        elif value >= RSI_SIGNAL_HIGH - RSI_SIGNAL_NEAR_POINTS:
+            current[name] = "HIGH_ZONE"
+        else:
+            current.pop(name, None)
+
+    entered = any(previous.get(name) != side for name, side in current.items())
+    if entered:
+        deliver(format_rsi_signal_message(args.symbol, values), args)
+        state["rsi_active"] = current
+        print("[RSI signal sent]")
+        return True
+
+    if current != previous:
+        state["rsi_active"] = current
+        return True
+    return False
 
 
 CLOSE_LOG = ROOT / "brain" / "notify" / "closed_positions.csv"
@@ -338,6 +430,7 @@ def format_status_message(info, args, state: dict) -> str:
         lines.append(f"  ... +{len(positions) - 8} posisi lain")
     lines.append(f"magic    {','.join(str(m) for m in args.magics)}")
     lines.append("saran harian  aktif" if args.daily_suggestion else "saran harian  nonaktif")
+    lines.append("sinyal RSI    aktif" if args.rsi_alerts else "sinyal RSI    nonaktif")
     lines.append(f"laporan riset  log VPS ({report_url(args) or 'belum dikonfigurasi'})")
     lines.append(when)
     return "\n".join(lines)
@@ -378,12 +471,12 @@ def send_research_report(args, state: dict, force: bool = False) -> bool:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description="Unified bot notifications: open/close + daily suggestion + research report")
+    ap = argparse.ArgumentParser(description="Unified bot notifications: open/close + daily suggestion + RSI signals + research report")
     ap.add_argument("--channel", default=os.environ.get("REPORT_CHANNEL", os.environ.get("WA_CHANNEL", "stdout")))
     ap.add_argument("--webhook-url", default=os.environ.get("WA_WEBHOOK_URL"))
     ap.add_argument("--webhook-token", default=os.environ.get("WA_WEBHOOK_TOKEN"))
     ap.add_argument("--symbol", default=os.environ.get("MT5_SYMBOL", "XAUUSD"))
-    ap.add_argument("--lookback", type=int, default=500, help="closed bars to scan per TF (default 500)")
+    ap.add_argument("--lookback", type=int, default=50, help="closed bars to scan per TF (default 50)")
     ap.add_argument("--months", type=int, default=6, help="used only when --lookback 0")
     ap.add_argument("--magics", default=",".join(str(m) for m in WATCH_MAGICS))
     ap.add_argument("--interval", type=float, default=5.0, help="position poll seconds")
@@ -393,6 +486,8 @@ def main(argv=None) -> int:
     ap.add_argument("--status-interval", type=int, default=3600, help="seconds between bot status WA messages (0=off)")
     ap.add_argument("--send-status-now", action="store_true", help="send one bot status message on startup")
     ap.add_argument("--daily-suggestion", action="store_true", help="send trading suggestion once per day")
+    ap.add_argument("--rsi-alerts", action="store_true",
+                    help="send a separate message when closed-candle RSI is <=33 or >=67 on M1/M5/M15/M30/H1 (hard levels 30/70)")
     ap.add_argument("--send-report-now", action="store_true", help="upload one research report on startup")
     ap.add_argument("--notify-start", action="store_true")
     ap.add_argument("--mode", default=None)
@@ -413,7 +508,7 @@ def main(argv=None) -> int:
 
     if args.dry_run:
         print("bot_service dry-run")
-        print(f"symbol={args.symbol} months={args.months} magics={args.magics} report_interval={args.report_interval}s daily={args.daily_suggestion}")
+        print(f"symbol={args.symbol} months={args.months} magics={args.magics} report_interval={args.report_interval}s daily={args.daily_suggestion} rsi_alerts={args.rsi_alerts}")
         return 0
 
     mt5_mod, info = open_terminal(None)
@@ -464,6 +559,13 @@ def main(argv=None) -> int:
             except Exception as exc:
                 print(f"[daily suggestion failed] {exc}")
 
+        if args.rsi_alerts:
+            try:
+                if send_rsi_signal_if_needed(args, state):
+                    save_service_state(state_path, state)
+            except Exception as exc:
+                print(f"[RSI signal failed] {exc}")
+
         if args.send_report_now and last_report == 0.0:
             try:
                 send_research_report(args, state, force=True)
@@ -505,7 +607,7 @@ def main(argv=None) -> int:
             one_cycle()
             print("once done")
             return 0
-        print(f"bot_service running: symbol={args.symbol} magics={args.magics} interval={args.interval}s daily={args.daily_suggestion} report_interval={args.report_interval}s")
+        print(f"bot_service running: symbol={args.symbol} magics={args.magics} interval={args.interval}s daily={args.daily_suggestion} rsi_alerts={args.rsi_alerts} report_interval={args.report_interval}s")
         while True:
             try:
                 one_cycle()

@@ -337,7 +337,7 @@ def _startup_trading_summary(symbol: str = "XAUUSD") -> list[str]:
             tf = TF_MAP.get(name)
             if tf is None:
                 continue
-            results.append(compute_tf(symbol, name, tf, 500, 14, 30.0, 70.0))
+            results.append(compute_tf(symbol, name, tf, 50, 14, 30.0, 70.0))
         pivots = fetch_classic_pivots(symbol)
         return ["", build_prz_message(symbol, results, [], price=price, pivots=pivots)]
     except Exception as exc:

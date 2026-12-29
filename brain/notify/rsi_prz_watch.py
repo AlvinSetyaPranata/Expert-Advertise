@@ -4,7 +4,7 @@ RSI PRZ (Potential Reversal Zone) analysis -> WhatsApp gateway.
 Analysis only. No orders. No EA/model changes.
 
 What it does
-- Scans closed bars on M15/M30/H1/H4 (below D1), default 500 bars per TF.
+- Scans closed bars on M15/M30/H1/H4 (below D1), default 50 bars per TF.
 - RSI(14, Wilder) touches: <=30 (oversold) and >=70 (overbought).
 - For each touch bar records price range = high-low; reports PRZ price range per TF
   and sends standby alerts when price touches a PRZ boundary (deduped per TF/side/bar).
@@ -430,7 +430,7 @@ def send_report(text: str, args) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="RSI PRZ analysis (30/70 touch-bar ranges) -> WA gateway")
     ap.add_argument("--symbol", default=os.environ.get("MT5_SYMBOL", "XAUUSD"))
-    ap.add_argument("--lookback", type=int, default=500, help="closed bars to scan per TF (default 500; overrides --months when >0)")
+    ap.add_argument("--lookback", type=int, default=50, help="closed bars to scan per TF (default 50; overrides --months when >0)")
     ap.add_argument("--months", type=int, default=6, help="learn from previous N months of candles (used only when --lookback 0)")
     ap.add_argument("--period", type=int, default=14)
     ap.add_argument("--oversold", type=float, default=30.0)

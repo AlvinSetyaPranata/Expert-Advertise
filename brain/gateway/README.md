@@ -16,9 +16,11 @@ Two small pieces, no EA changes:
 
 Why the split: the VPS is always on and already trusted, so it holds the WhatsApp
 credential. The trading PC only ever sends a text blob, and a compromised PC cannot
-spend your WhatsApp quota beyond the rate limit. The same VPS can later host the
-`/decision` endpoint from `PLAN-2026-11-20-04` (the route exists and currently
-answers `501`).
+spend your WhatsApp quota beyond the rate limit. The VPS also runs a daily
+VIFX → FXStreet headline watcher. The existing Phase E forwarder posts each EA
+snapshot to `/decision`; the gateway compares cached daily sentiment with the
+technical score and returns the v2 hint for `PhaseEBridge` to log. This remains
+an unpromoted, informational comparison layer.
 
 Nothing here touches `PatternBot.mq5`, the frozen model `52cb3372828cca11`, the
 presets, or any parity gate.
@@ -114,6 +116,25 @@ Downloads replace the local output atomically after the complete response has ar
 ---
 
 ## 2. Local smoke test (no account, no VPS)
+
+### Daily VPS news sentiment and Phase E comparison
+
+The gateway process starts one background watcher. It reads the VIFX technical
+analysis page at startup and then refreshes every 24 hours, follows recent
+FXStreet article links, checks `robots.txt` for each host, and keeps up to three
+articles from the last seven days in memory. Sentiment uses a transparent
+headline/summary keyword heuristic, not a validated market predictor. Set
+`NEWS_VIFX_URL` in `wa.env` if the VIFX discovery page changes.
+
+The PC's existing bridge forwarder posts each `snapshot_<sequence>.json` to
+`POST /decision`. The VPS returns `phase_e_decision_v2` with `tech_score`,
+`news_score`, and `combined_score`; the EA reads `decision_<sequence>.json` and
+logs `AI_FUSION`. The VPS cache is refreshed daily, so the PC and EA do not
+scrape news. This uses the Phase E bridge only; it does not change PatternBot,
+its frozen model, or its trading rules. Keep `AIMode=0` and `LiveTrading=false`
+for log-only observation; AI/news remains unpromoted.
+
+Optional authenticated diagnostic: `GET /sentiment`.
 
 ```powershell
 # terminal A - gateway that prints instead of sending

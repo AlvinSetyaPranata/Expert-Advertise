@@ -5,9 +5,8 @@
 {$WA_DOMAIN} {
 	encode gzip
 
-	# Only /notify and /health are needed by the trading PC. /decision is the
-	# reserved Phase E route and answers 501 - leave it reachable or block it,
-	# nothing consumes it yet.
+	# /decision is used by the Phase E snapshot forwarder; /sentiment is an
+	# authenticated diagnostic route for the VPS daily cache.
 	reverse_proxy gateway:8080
 
 	log {

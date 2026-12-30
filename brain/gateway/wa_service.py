@@ -70,6 +70,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .channels import CHANNELS, SendError, env
 from .messages import format_order
+from .news_sentiment import DailySentiment, decision as sentiment_decision
 
 MAX_BODY = 8 * 1024
 MAX_REPORT_BODY = 256 * 1024
@@ -331,6 +332,11 @@ class Handler(BaseHTTPRequestHandler):
     # -- routes ----------------------------------------------------------- #
     def do_GET(self) -> None:                              # noqa: N802
         route = self.path.split("?")[0]
+        if route == "/sentiment":
+            if not self._client_ok() or not self._token_ok():
+                return
+            self._json(200, self.state.news_sentiment.get())
+            return
         if route == "/report":
             if not self._client_ok() or not self._token_ok():
                 return
@@ -357,10 +363,20 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:                             # noqa: N802
         route = self.path.split("?")[0]
         if route == "/decision":
-            self._json(501, {"ok": False,
-                             "error": "decision endpoint not deployed yet "
-                                      "(PLAN-2026-11-20-04); use /notify"})
-            _log("POST /decision 501")
+            if not self._client_ok() or not self._token_ok():
+                return
+            snapshot = self._read_json()
+            if snapshot is None:
+                return
+            if (snapshot.get("schema") != "phase_e_snapshot_v1"
+                    or not isinstance(snapshot.get("sequence"), int)
+                    or not isinstance(snapshot.get("bar_epoch"), int)):
+                self._json(400, {"ok": False, "error": "invalid Phase E snapshot"})
+                return
+            result = sentiment_decision(snapshot, self.state.news_sentiment.get())
+            self._json(200, result)
+            _log(f"POST /decision 200 seq={result['in_response_to']} "
+                 f"hint={result['direction']} news={result['news_score']:+.2f}")
             return
         if route not in ("/notify", "/heartbeat", "/report"):
             self._json(404, {"ok": False, "error": "not found"})
@@ -474,6 +490,7 @@ def build_server(host: str, port: int, provider: str, token: str,
         heartbeat_timeout=heartbeat_timeout,
         heartbeat_recover_notify=heartbeat_recover_notify,
         heartbeat_notify_init=heartbeat_notify_init)})
+    handler.state.news_sentiment = DailySentiment()
     server = ThreadingHTTPServer((host, port), handler)
     server.daemon_threads = True
     return server

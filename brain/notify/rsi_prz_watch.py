@@ -16,6 +16,8 @@ What it does
       R3 = H + 2*(P - L)    S3 = L - 2*(H - P)
   Entry SL/TP also reference these unbiased classic levels (fallback to PRZ/ATR
   only if pivot data is unavailable).
+- Trading suggestions add recent VIFX XAUUSD headlines and a transparent keyword-based
+  sentiment context when fresh news is available; this context never changes order levels.
 
 Run:
     .\\venv\\Scripts\\python.exe -m brain.notify.rsi_prz_watch --dry-run
@@ -38,6 +40,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+from brain.notify.news_context import fetch_news_context, format_news_context
 
 try:
     from dotenv import load_dotenv
@@ -315,10 +319,12 @@ def market_suggestion(results: list[dict], price: float, pivots: dict | None = N
 
 
 def build_message(symbol: str, results: list[dict], alerts: list[str], price: float = 0.0,
-                  pivots: dict | None = None) -> str:
+                  pivots: dict | None = None, news_context: dict | None = None) -> str:
     now = _fmt_time(int(time.time()))
     if pivots is None:
         pivots = fetch_classic_pivots(symbol)
+    if news_context is None:
+        news_context = fetch_news_context(symbol)
     sug = market_suggestion(results, price, pivots)
     rmain = sug.get("r") or _pick_main(results) or {}
     trend = str((sug.get("trend") or rmain.get("trend") or "range")).upper()
@@ -384,6 +390,9 @@ def build_message(symbol: str, results: list[dict], alerts: list[str], price: fl
         rsi_txt = "n/a" if rsi is None else f"{float(rsi):.1f}"
         vol_txt = "n/a" if rvol is None else f"{float(rvol):.2f}x"
         lines.append(f"[{name}] = RSI={rsi_txt}; Volume={vol_txt}")
+
+    lines += ["", "- Berita & Sentimen:"]
+    lines.extend(format_news_context(news_context, trend))
 
     lines += ["", "- Rangkuman Analisa", ""]
     rvol = float(rmain.get("rvol") or 1.0) if isinstance(rmain, dict) else 1.0

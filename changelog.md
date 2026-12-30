@@ -11,6 +11,9 @@ same edit. Never overwrite earlier entries — append only.
 
 | Date / time | Change | File(s) touched | Result / status |
 |---|---|---|---|
+| 2026-12-30 | **News watcher moved to VPS; daily FXStreet sentiment is fused with Phase E technical score**: authenticated VPS `/sentiment` + `/decision`, 24-hour refresh, EA-compatible v2 response, PC messages consume VPS cache | `brain/gateway/news_sentiment.py` (new), `brain/gateway/wa_service.py`, `brain/gateway/README.md`, `brain/gateway/docker/Caddyfile`, `brain/gateway/docker/wa.env.example`, `brain/notify/news_context.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - uses existing PhaseEBridge v2 AI_FUSION log path; no PatternBot or trading execution changes; no tests run; VPS redeploy required |
+| 2026-12-30 | **News source aligned with VIFX workflow**: discover FXStreet links from VIFX's live XAUUSD daily analysis, then fetch the cited FXStreet articles for headline/sentiment context | `brain/notify/news_context.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - VIFX is discovery source; FXStreet is news source; no tests run |
+| 2026-12-30 | **Live VIFX news + sentiment context added to analysis messages**: fetch up to 3 XAUUSD headlines from the last 7 days, label with transparent keyword heuristic, show dates/links and technical agreement | `brain/notify/news_context.py` (new), `brain/notify/rsi_prz_watch.py`, `brain/notify/bot_service.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - message context only; 15-minute cache; no news/AI trading promotion; no tests run |
 | 2026-12-29 | **AGENTS.md learning-window handoff clarified**: state 50 previous closed candles for PRZ/daily/startup paths and distinguish RSI alert warm-up history | `AGENTS.md`, `changelog.md` | **DOC UPDATED** - explicit 50-candle scope; RSI signal remains independent |
 | 2026-12-29 | **RSI PRZ learning window reduced to 50 candles**: changed CLI, unified-service, and startup suggestion defaults from 500 to 50 previous closed candles per timeframe | `brain/notify/rsi_prz_watch.py`, `brain/notify/bot_service.py`, `brain/notify/open_orders.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - RSI threshold alerts retain their separate RSI(14) warm-up history; no tests run |
 | 2026-12-29 | **RSI signal adds approach-zone analysis**: include RSI <=33 / >=67 3-point warning bands around 30/70 and explain oversold/overbought vs approaching levels in the signal message | `brain/notify/bot_service.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - e.g. RSI 23 = oversold, RSI 67 = approaching overbought; dedupes across each warning zone; no tests run |
@@ -4004,6 +4007,66 @@ RSI(14).
 | Change | File(s) | Result |
 |---|---|---|
 | Clarify 50-candle PRZ window scope and separate RSI signal warm-up history | `AGENTS.md` | Handoff matches current code |
+
+## 2026-12-30 - Live VIFX news context for analysis messages
+
+Added `brain/notify/news_context.py` to fetch recent XAUUSD fundamental headlines directly from the
+configured VIFX feed while respecting its robots policy. Up to three articles published in the
+last seven days are included; results are cached in-process for 15 minutes. Headline/excerpt
+keyword matches produce an explicitly heuristic bullish/bearish/mixed/no-clear-bias label, and the
+message shows publication dates, headlines, links, and whether a directional news bias agrees with
+the technical direction. Integrated this read-only context into the daily/startup suggestion and
+RSI signal message. Fetch failure or no recent article is reported as unavailable; stale local
+corpus rows are not represented as current. No AI model, EA, trading vote, or execution setting
+was changed.
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Add live VIFX fetch, freshness filter, 15-minute cache, and explainable keyword sentiment | `brain/notify/news_context.py` (new) | Code updated; source/freshness exposed; not tested |
+| Add news/sentiment and technical agreement block to daily/startup suggestion | `brain/notify/rsi_prz_watch.py` | Code updated; message-only context |
+| Add news/sentiment block to separate RSI signal chat | `brain/notify/bot_service.py` | Code updated; message-only context |
+| Document source, heuristic limits, and Phase D isolation | `AGENTS.md` | Updated |
+
+## 2026-12-30 - FXStreet source follows VIFX citation
+
+Adjusted the live news fetch path after identifying that VIFX cites FXStreet for its fundamental
+news analysis. The fetcher now discovers article URLs from the live VIFX XAUUSD daily analysis,
+then fetches those FXStreet article pages and scores their headline/description. It no longer
+labels VIFX's own fundamental listing articles as the underlying news source. VIFX remains the
+discovery and analysis source; FXStreet is the article source shown in the message.
+
+**Change summary table:**
+
+| Change | File(s) | Result |
+|---|---|---|
+| Follow FXStreet article links cited by live VIFX XAUUSD analysis for sentiment context | `brain/notify/news_context.py` | Code updated; 7-day freshness filter and 15-minute cache retained; no tests run |
+| Clarify VIFX discovery vs FXStreet news-source roles | `AGENTS.md` | Updated |
+
+## 2026-12-30 - VPS daily FXStreet sentiment and EA technical comparison
+
+Moved publisher fetching off the Windows trading PC. `brain/gateway/news_sentiment.py` now runs
+inside the existing VPS gateway process, checks robots.txt, discovers FXStreet news links through
+VIFX's XAUUSD technical-analysis page, and refreshes a three-article/seven-day sentiment cache
+once per day. The existing authenticated gateway serves `/sentiment` for diagnostics and accepts
+EA snapshots at `/decision`. The VPS compares the daily sentiment score with the technical score
+from the snapshot, then returns `phase_e_decision_v2`. The existing `PhaseEBridge` consumer reads
+the per-sequence response and logs `AI_FUSION` (tech, news, combined), so the EA receives the daily
+VPS result through the current forwarder contract. The daily suggestion and RSI message now read
+that same cache endpoint instead of scraping VIFX/FXStreet locally.
+
+This does not modify `PatternBot.mq5`, its frozen model, or execution authority. The Phase E hint
+remains unpromoted: keep `AIMode=0` and `LiveTrading=false` during observation. VPS deployment
+must update the gateway container and set `PHASE_E_TOKEN` on the PC to the gateway token, with the
+forwarder pointed at the HTTPS `/decision` route.
+
+| Change summary | Files | Result |
+|---|---|---|
+| Add daily VPS news watcher, authenticated cache read, and technical/news v2 fusion response | `brain/gateway/news_sentiment.py`, `brain/gateway/wa_service.py` | Code updated; 24-hour refresh; existing v2 schema |
+| Route PC suggestion/RSI message sentiment reads to VPS cache | `brain/notify/news_context.py` | No local news scraping |
+| Document VPS deploy, token path, EA handoff, and opt-in status | `brain/gateway/README.md`, `brain/gateway/docker/Caddyfile`, `brain/gateway/docker/wa.env.example`, `AGENTS.md` | Updated; VPS redeploy required |
+| Preserve baseline/model status and append this change | `changelog.md` | Updated; no tests run |
 
 ## 2026-12-28 - Suggestion risk:reward default set to 1:1
 

@@ -44,6 +44,7 @@ from brain.notify.rsi_prz_watch import (
     compute_tf, build_message as build_prz_message, fetch_classic_pivots, TF_MAP, rsi_wilder,
 )
 from brain.notify.report_log import upload_report, report_url
+from brain.notify.news_context import fetch_news_context, format_news_context
 
 SERVICE_STATE = ROOT / "brain" / "notify" / "bot_service_state.json"
 RSI_SIGNAL_TFS = {
@@ -115,7 +116,8 @@ def fetch_rsi_signal_values(symbol: str) -> dict[str, float | None]:
     return out
 
 
-def format_rsi_signal_message(symbol: str, values: dict[str, float | None]) -> str:
+def format_rsi_signal_message(symbol: str, values: dict[str, float | None],
+                              news_context: dict | None = None) -> str:
     lines = ["NOTIFIKASI SINYAL RSI", "", symbol, ""]
     for name in RSI_SIGNAL_TFS:
         value = values.get(name)
@@ -139,6 +141,10 @@ def format_rsi_signal_message(symbol: str, values: dict[str, float | None]) -> s
         lines.extend(f"- {analysis}" for analysis in analyses)
     else:
         lines.append("- Tidak ada timeframe yang sedang berada di zona sinyal.")
+    if news_context is None:
+        news_context = fetch_news_context(symbol)
+    lines += ["", "KONTEKS BERITA & SENTIMEN:"]
+    lines.extend(format_news_context(news_context))
     return "\n".join(lines)
 
 

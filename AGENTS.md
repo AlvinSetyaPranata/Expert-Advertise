@@ -502,6 +502,17 @@ VOID runs) and never fires in the Strategy Tester. So notifications live entirel
   ```powershell
   .\venv\Scripts\python.exe -m brain.notify.bot_service --channel webhook --notify-start --daily-suggestion --rsi-alerts --send-status-now --status-interval 3600 --report-interval 3600 --interval 5 --symbol XAUUSD
   ```
+- **VPS daily news sentiment (2026-12-30):** the watcher lives in
+  `brain/gateway/news_sentiment.py`, inside the VPS gateway container. It discovers FXStreet links
+  from VIFX's XAUUSD technical-analysis page, checks robots policy, scores up to three recent
+  articles with a transparent keyword heuristic, and refreshes every 24 hours. The authenticated
+  `/sentiment` endpoint serves diagnostics. The PC `brain/bridge/forwarder.py` posts each EA
+  snapshot to VPS `/decision`; the VPS compares cached daily news score with the snapshot's
+  technical score and returns the existing Phase E v2 contract. `PhaseEBridge` reads that response
+  and logs `AI_FUSION` (technical/news/combined). Daily/startup suggestions and RSI notifications
+  read the same VPS `/sentiment` endpoint; they do not scrape publishers locally. The score is
+  comparison context only, is not a validated predictor, and does not alter frozen PatternBot or
+  promote Phase D / AI news. Keep the bridge `AIMode=0`, `LiveTrading=false` for observation.
 - **Research report goes to the VPS log, NOT WhatsApp (2026-12-28, gateway v1.2):** research
   reports (Pattern / Harmonic / Volume summary built by `brain/notify/pattern_report.py`) are
   uploaded via `POST /report` to `WA_REPORT_LOG` (default `data/research_reports.log`; Docker
@@ -597,7 +608,7 @@ so either set Package settings → *Change visibility* → Public, or add `GHCR_
 ├── brain/               # Phase E-L1 prompt news scorer: labels, eval harness, Ollama client, prompts
 │   ├── gateway/         # VPS WhatsApp gateway (stdlib HTTP; /notify + /heartbeat + /report + /health; token, dedupe, rate limit)
 │   │   └── whatsapp_js/ # Node + Baileys sidecar: QR-paired session, loopback POST /send (auth/ is gitignored)
-│   └── notify/          # PC-side watcher + unified bot_service, RSI PRZ daily suggestion, report_log/download_research_report
+│   └── notify/          # PC watcher + bot_service, RSI PRZ, live VIFX news context, report log downloader
 ├── .env.example         # Template for MT5 / HF / WA_* keys (real .env is gitignored)
 ├── PHASEB_QUICKSTART.md # Phase B operator guide (dual layers, unpromoted candidate models)
 ├── PHASEC_QUICKSTART.md # Phase C operator guide (Baseline Guard, opt-in)

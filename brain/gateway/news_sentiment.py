@@ -6,11 +6,13 @@ It does not fetch MT5 data or control order execution.
 from __future__ import annotations
 
 import json
+import html as html_lib
 import os
 import re
 import threading
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 import urllib.robotparser
 from datetime import datetime, timedelta, timezone
@@ -56,14 +58,29 @@ def _robots_allowed(url: str) -> bool:
     try:
         parser.parse(_fetch(robots).splitlines())
         return parser.can_fetch("PatternBotNews/1.0", url)
+    except urllib.error.HTTPError as exc:
+        # RFC 9309: a 4xx robots response means the file is unavailable; a
+        # crawler may access the resource. Authentication/authorization errors
+        # are treated conservatively as a deny. Server/network errors fail closed.
+        if exc.code in (404, 410):
+            return True
+        return False
     except Exception:
         return False
 
 
 def _articles(html: str) -> list[dict]:
     parser = _Links(); parser.feed(html)
+    # VIFX's daily article writes its FXStreet source URL as plain text, not an
+    # anchor. Keep both linked URLs and literal URLs from article text.
+    decoded = html_lib.unescape(html)
+    plain = re.findall(
+        r"https?://(?:[\w-]+\.)*(?:fxstreet\.com|fxstreet-id\.com)/news/[^\s<>\"']+",
+        decoded, flags=re.I,
+    )
     out, seen = [], set()
-    for url in parser.links:
+    for url in [*parser.links, *plain]:
+        url = url.rstrip(".,;:)]}")
         p = urllib.parse.urlsplit(url)
         host = (p.hostname or "").lower()
         if (host not in ("fxstreet.com", "www.fxstreet.com", "fxstreet-id.com",
@@ -73,6 +90,20 @@ def _articles(html: str) -> list[dict]:
         seen.add(url); out.append(url)
         if len(out) >= 30: break
     return out
+
+
+def _daily_suggestion_url(html: str) -> str | None:
+    """Find the newest XAUUSD daily-suggestion article linked by VIFX."""
+    matches = []
+    for href, label in re.findall(
+        r"<a\b[^>]*\bhref=[\"']([^\"']+)[\"'][^>]*>(.*?)</a>",
+        html, flags=re.I | re.S,
+    ):
+        text = re.sub(r"<[^>]+>", " ", html_lib.unescape(label))
+        normalized = re.sub(r"\s+", " ", text).casefold()
+        if "daily market suggestion" in normalized and "xauusd" in normalized:
+            matches.append(urllib.parse.urljoin(VIFX_URL, html_lib.unescape(href)))
+    return matches[0] if matches else None
 
 
 def _jsonld_article(html: str) -> dict:
@@ -106,7 +137,19 @@ def fetch_daily() -> dict:
     try:
         if not _robots_allowed(VIFX_URL):
             raise RuntimeError("VIFX robots policy disallows fetch")
-        candidates = _articles(_fetch(VIFX_URL))
+        listing_html = _fetch(VIFX_URL)
+        pages = [listing_html]
+        daily_url = _daily_suggestion_url(listing_html)
+        if daily_url and daily_url != VIFX_URL:
+            pages.insert(0, _fetch(daily_url))
+        candidates = []
+        seen_urls = set()
+        for page_html in pages:
+            for link in _articles(page_html):
+                if link not in seen_urls:
+                    seen_urls.add(link)
+                    candidates.append(link)
+        candidates = candidates[:30]
         found = []
         for url in candidates:
             if not _robots_allowed(url): continue
@@ -130,9 +173,12 @@ def fetch_daily() -> dict:
                 "MIXED" if directions else "NO_CLEAR_BIAS")
         score = (0.35 if bias == "BULLISH" else -0.35 if bias == "BEARISH" else 0.0)
         base.update(available=bool(found), bias=bias, score=score, articles=found,
-                    note="headline/description keyword heuristic; context only")
+                    note=("headline/description keyword heuristic; context only" if found
+                          else "no linked FXStreet article with readable recent publication metadata"))
     except Exception as exc:
-        base["note"] = f"VIFX/FXStreet fetch unavailable ({type(exc).__name__})"
+        detail = str(exc).strip()
+        suffix = f": {detail[:240]}" if detail else ""
+        base["note"] = f"VIFX/FXStreet fetch unavailable ({type(exc).__name__}){suffix}"
     return base
 
 
@@ -159,7 +205,8 @@ class DailySentiment:
                         and "fetch unavailable" in str(result.get("note", ""))):
                     delay = 15 * 60
                 self.next_refresh = time.monotonic() + delay
-                print(f"NEWS_SENTIMENT_DAILY {result.get('bias')} available={result.get('available')}",
+                print(f"NEWS_SENTIMENT_DAILY {result.get('bias')} "
+                      f"available={result.get('available')} note={result.get('note', '')}",
                       flush=True)
             time.sleep(30)
 

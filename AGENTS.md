@@ -503,9 +503,12 @@ VOID runs) and never fires in the Strategy Tester. So notifications live entirel
   .\venv\Scripts\python.exe -m brain.notify.bot_service --channel webhook --notify-start --daily-suggestion --rsi-alerts --send-status-now --status-interval 3600 --report-interval 3600 --interval 5 --symbol XAUUSD
   ```
 - **VPS daily news sentiment (2026-12-30):** the watcher lives in
-  `brain/gateway/news_sentiment.py`, inside the VPS gateway container. It discovers FXStreet links
-  from VIFX's XAUUSD technical-analysis page, checks robots policy, scores up to three recent
-  articles with a transparent keyword heuristic, and refreshes every 24 hours. The authenticated
+  `brain/gateway/news_sentiment.py`, inside the VPS gateway container. It finds the newest XAUUSD
+  daily-suggestion article from VIFX's technical-analysis listing, extracts the FXStreet source
+  URL even when VIFX publishes it as plain text, checks robots policy, scores up to three recent
+  articles with a transparent keyword heuristic, and refreshes every 24 hours (fetch failures
+  retry after 15 minutes and expose their reason in the gateway log/API note; robots 404/410 means
+  no robots file, while an explicit restriction still blocks scraping). The authenticated
   `/sentiment` endpoint serves diagnostics. The PC `brain/bridge/forwarder.py` posts each EA
   snapshot to VPS `/decision`; the VPS compares cached daily news score with the snapshot's
   technical score and returns the existing Phase E v2 contract. `PhaseEBridge` reads that response

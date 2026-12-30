@@ -11,6 +11,8 @@ same edit. Never overwrite earlier entries — append only.
 
 | Date / time | Change | File(s) touched | Result / status |
 |---|---|---|---|
+| 2026-12-30 | **FXStreet discovery fixed and live fetch succeeds locally**: follow latest XAUUSD daily-suggestion article linked from VIFX technical listing; parse VIFX's plain-text FXStreet URL | `brain/gateway/news_sentiment.py`, `AGENTS.md`, `changelog.md` | **FETCH PASS (LOCAL)** - retrieved 2026-12-29 FXStreet article, BEARISH (-0.35); VPS redeploy still required |
+| 2026-12-30 | **News-fetch failure diagnosis improved**: treat robots.txt 404/410 as unavailable (allowed by robots standard), keep explicit restrictions blocked, expose sanitized fetch reason in VPS logs/API response, retry fetch failures after 15 minutes | `brain/gateway/news_sentiment.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - endpoint tested HTTP 200; cache reported VPS-side `RuntimeError`; VPS redeploy required to apply diagnostic/fallback fix; no tests run |
 | 2026-12-30 | **News watcher moved to VPS; daily FXStreet sentiment is fused with Phase E technical score**: authenticated VPS `/sentiment` + `/decision`, 24-hour refresh, EA-compatible v2 response, PC messages consume VPS cache | `brain/gateway/news_sentiment.py` (new), `brain/gateway/wa_service.py`, `brain/gateway/README.md`, `brain/gateway/docker/Caddyfile`, `brain/gateway/docker/wa.env.example`, `brain/notify/news_context.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - uses existing PhaseEBridge v2 AI_FUSION log path; no PatternBot or trading execution changes; no tests run; VPS redeploy required |
 | 2026-12-30 | **News source aligned with VIFX workflow**: discover FXStreet links from VIFX's live XAUUSD daily analysis, then fetch the cited FXStreet articles for headline/sentiment context | `brain/notify/news_context.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - VIFX is discovery source; FXStreet is news source; no tests run |
 | 2026-12-30 | **Live VIFX news + sentiment context added to analysis messages**: fetch up to 3 XAUUSD headlines from the last 7 days, label with transparent keyword heuristic, show dates/links and technical agreement | `brain/notify/news_context.py` (new), `brain/notify/rsi_prz_watch.py`, `brain/notify/bot_service.py`, `AGENTS.md`, `changelog.md` | **CODE UPDATED** - message context only; 15-minute cache; no news/AI trading promotion; no tests run |
@@ -4067,6 +4069,44 @@ forwarder pointed at the HTTPS `/decision` route.
 | Route PC suggestion/RSI message sentiment reads to VPS cache | `brain/notify/news_context.py` | No local news scraping |
 | Document VPS deploy, token path, EA handoff, and opt-in status | `brain/gateway/README.md`, `brain/gateway/docker/Caddyfile`, `brain/gateway/docker/wa.env.example`, `AGENTS.md` | Updated; VPS redeploy required |
 | Preserve baseline/model status and append this change | `changelog.md` | Updated; no tests run |
+
+## 2026-12-30 - News fetch failure diagnosis
+
+Manually called the configured VPS `/sentiment` endpoint from the normal Windows virtual
+environment, loading credentials from `.env` without printing them. The request reached the VPS
+and returned HTTP 200, but the cache payload said `available=false` and
+`VIFX/FXStreet fetch unavailable (RuntimeError)`. The watcher had collapsed robots denial and a
+missing robots.txt response into the same RuntimeError, and its log omitted the detail. Updated
+the robots handling so HTTP 404/410 (robots file unavailable) permits fetching, while explicit
+authorization denial and network/server failures remain blocked. Fetch details are now returned
+in the cache note and written to VPS logs; failed fetches retry in 15 minutes. This must be
+redeployed on the VPS before rechecking. The endpoint/network/token are confirmed functional;
+successful article retrieval remains unconfirmed.
+
+| Change summary | Files | Result |
+|---|---|---|
+| Permit access when robots.txt is absent (404/410), retain fail-closed handling otherwise | `brain/gateway/news_sentiment.py` | Code updated; no tests run |
+| Expose fetch failure reason in VPS log and `/sentiment` payload; retain 15-minute retry | `brain/gateway/news_sentiment.py` | Diagnostic improved; VPS redeploy required |
+| Document fetch status and the remaining deployment check | `AGENTS.md`, `changelog.md` | Updated |
+
+## 2026-12-30 - FXStreet link discovery corrected and verified locally
+
+Ran the updated VPS-side fetch function locally as requested. The first attempt showed the
+configured VIFX technical-analysis listing has no direct FXStreet article anchors. Inspection
+through the project's VIFX collector showed the source URL is printed as plain text on the newest
+`Daily Market Suggestion XAUUSD` article, linked from the technical listing. Updated the gateway
+watcher to find that article, extract both linked and plain-text FXStreet URLs, then fetch and
+score the recent FXStreet article. A live fetch now succeeds locally with one article:
+`Harga Emas Turun di Bawah US$3.600 saat Dolar AS Mencapai Tertinggi Baru 2026`, published
+2026-12-29 18:10 UTC, classified BEARISH with score -0.35. This is the deterministic headline /
+description heuristic, not a validated predictor. The VPS must be rebuilt/restarted to run this
+corrected discovery path there.
+
+| Change summary | Files | Result |
+|---|---|---|
+| Follow VIFX's latest XAUUSD daily-suggestion article, not just the listing page | `brain/gateway/news_sentiment.py` | Correct live discovery route |
+| Extract FXStreet URLs from anchors or plain-text article content | `brain/gateway/news_sentiment.py` | Local live fetch PASS; one recent article |
+| Update source handoff and record fetch evidence | `AGENTS.md`, `changelog.md` | Updated; VPS redeploy still required |
 
 ## 2026-12-28 - Suggestion risk:reward default set to 1:1
 
